@@ -29,6 +29,11 @@
 | R-18 | AI 결과에는 늘 "참고용, 진단용 아님"과 모델 이름이 함께 보인다 | `AiPreviewViewModel.Disclaimer`, 검토 화면의 AI 미리보기 칸 | `AiPreviewTests`, 화면 조작(M4 보고서) |
 | R-19 | 전이와 오류가 로그에 남고 화면에서 볼 수 있다 | `EventLog`, `EventLogViewModel` | `M3ViewModelTests`, `AcquisitionWorkflowTests` |
 | R-20 | 화면과 문서에 "진단용 아님"을 밝힌다 | 창 제목, 상태 막대, README | 화면 조작(M2~M4 보고서). 자동 시험 없음 |
+| R-21 | 검토 화면에서 영상을 확대·이동하고 마우스로 창을 조절한다. 영상 데이터는 바뀌지 않는다 | `ImageViewport`, `ViewMath` | `ViewMathTests`, 화면 조작(M6 계획서의 진행 기록) |
+| R-22 | 영상을 90도씩 돌리고 뒤집을 수 있고, 저장한 DX 파일의 화소·크기·Patient Orientation이 그 결과와 맞다 | `acq::reorient`, `ManagedImage.Reorient`, `ImageOrientation`, `AcquisitionWorkflow.ReorientAsync`, `DxImageBuilder.PatientOrientationFor` | GoogleTest `Orientation`, `ReorientTests`, `OrientationTests`, `OrientationAttributeTests` |
+| R-23 | 좌우 표시(L/R)를 놓고 옮기고 지울 수 있고, 저장한 DX 파일의 화소에 화면과 같은 자리·크기로 새겨진다 | `acq::drawMarker`, `ManagedImage.DrawMarker`, `MarkerShape`, `ImageMarker`, `AcquisitionWorkflow.SetMarker` | GoogleTest `Marker`, 브리지·앱의 `MarkerTests`, 화면 조작(M6 계획서: 저장 파일을 그림으로 바꿔 화면과 견줌) |
+| R-24 | AI 활성 지도가 원래 모델(PyTorch)로 계산한 값과 허용 오차 안에서 같다 | `tools/export-model.py`의 `cam` 출력, `ChestClassifier`(ADR-0007) | 통합 `Reference_image_scores_match_PyTorch_within_tolerance`(모델 파일이 있을 때만), `ChestClassifierTests` |
+| R-25 | 활성 지도는 화면에만 그리고 "상대값, 병변 위치 아님"을 함께 보인다. 지도가 없는 모델 파일이면 그 표시만 꺼진다 | `AiPreviewViewModel`(`Overlay`, `OverlayText`), `CamMath`, `ImageViewport` | `AiOverlayTests`, 화면 조작(M6 계획서) |
 
 ## 위험 목록
 
@@ -44,8 +49,11 @@
 | H-06 | 장비 오류를 모르고 계속 촬영한다 | 응답 지연, 끊김, 인터록 | 시간 초과와 끊김 감지로 Fault 상태. 확인하기 전에는 촬영 단추가 꺼짐 | R-05 |
 | H-07 | 메모리 누수나 네이티브 충돌로 앱이 죽는다 | 네이티브 버퍼 수명, 예외가 경계를 넘음 | 소유를 한 곳에 두고 누수 카운터로 확인. 예외는 브리지에서 변환 | R-08, R-09 |
 | H-08 | AI 오류가 촬영 흐름을 막는다 | 모델 없음, 추론 실패, 느린 추론 | AI는 상태 기계 밖에서 따로 돎. 실패는 칸과 로그에만 적음 | R-17 |
+| H-09 | 히트맵을 병변의 위치로 읽는다 | 색이 영상 위에 겹쳐 보임. 점수가 낮아도 가장 높은 칸은 빨갛게 보임 | "상대값, 병변 위치가 아닙니다" 문구를 지도와 함께 표시. 끌 수 있음. DICOM에 넣지 않음. 한계를 ADR-0007에 적음 | R-25 |
+| H-10 | 좌우가 바뀐 영상이 나간다 | 뒤집기, 좌우 표시를 잘못 놓음 | 뒤집어도 표시의 글자는 뒤집히지 않고 몸의 같은 곳을 따라감. Patient Orientation을 화소와 같은 순서로 계산. 표시는 사람이 놓으며 맞는지는 프로그램이 판단하지 않음 | R-22, R-23 |
 
 ## 이 표에 없는 것
 
 - 사용성 시험, 성능 요구사항의 합격 기준, 사이버보안 위험 분석은 하지 않았습니다.
+- 좌우 표시가 실제 몸의 좌우와 맞는지 확인하는 기능은 없습니다(H-10의 남은 위험).
 - 소프트웨어 항목 분해, 문제 해결 절차, 형상 관리 계획 같은 IEC 62304의 다른 산출물은 만들지 않았습니다.
