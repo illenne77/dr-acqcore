@@ -1,18 +1,25 @@
 <Window x:Class="AcqCore.Simulators.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="AcqCore 장비 시뮬레이터 (가상 디텍터·제너레이터)" Height="520" Width="640">
+        Title="AcqCore 장비 시뮬레이터 (가상 디텍터·제너레이터·PACS)" Height="600" Width="680">
     <DockPanel Margin="12">
         <StackPanel DockPanel.Dock="Top">
             <TextBlock x:Name="PortsText" FontWeight="SemiBold" />
+            <TextBlock x:Name="SourceText" />
             <TextBlock x:Name="DetectorText" Margin="0,8,0,0" />
             <TextBlock x:Name="GeneratorText" />
+            <CheckBox x:Name="ObjectRemovedBox" Content="피사체 치움 (플랫 촬영용: 노출하면 고르게 쬔 영상이 나옴)" Margin="0,8,0,0"
+                      Checked="OnObjectRemovedChanged" Unchecked="OnObjectRemovedChanged" />
             <TextBlock Text="오류 주입" FontWeight="SemiBold" Margin="0,12,0,4" />
             <StackPanel Orientation="Horizontal">
                 <Button Content="다음 노출에서 인터록" Padding="10,6" Margin="0,0,8,0" Click="OnInterlockClick" />
                 <Button Content="다음 영상 전송 중 끊김" Padding="10,6" Margin="0,0,8,0" Click="OnDropClick" />
                 <Button Content="10초 동안 응답 지연" Padding="10,6" Click="OnStallClick" />
             </StackPanel>
+            <TextBlock Text="가상 PACS (워크리스트 C-FIND, 저장 C-STORE)" FontWeight="SemiBold" Margin="0,12,0,4" />
+            <TextBlock x:Name="PacsText" />
+            <CheckBox x:Name="RejectStoreBox" Content="PACS가 저장을 거절함 (전송 실패 시연용)" Margin="0,4,0,0"
+                      Checked="OnRejectStoreChanged" Unchecked="OnRejectStoreChanged" />
             <TextBlock Text="기록" FontWeight="SemiBold" Margin="0,12,0,4" />
         </StackPanel>
         <ListBox x:Name="LogList" FontFamily="Consolas" FontSize="12" />

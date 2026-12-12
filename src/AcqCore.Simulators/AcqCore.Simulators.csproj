@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AcqCore.Devices\AcqCore.Devices.csproj" />
+    <ProjectReference Include="..\AcqCore.Dicom\AcqCore.Dicom.csproj" />
   </ItemGroup>
 
 </Project>

@@ -15,6 +15,11 @@ public sealed record SimulatorOptions
     public int ImageWidth { get; init; } = 1024;
     public int ImageHeight { get; init; } = 1024;
     public int Seed { get; init; } = 1;
+    /// <summary>
+    /// 바탕으로 쓸 공개 영상(비압축 16비트 흑백 DICOM)의 경로. 있으면 그 영상의 원래 크기를 쓰고
+    /// ImageWidth·ImageHeight는 무시한다. 없거나 읽지 못하면 합성 팬텀을 쓴다.
+    /// </summary>
+    public string? SourceImagePath { get; init; }
     /// <summary>준비 명령부터 "준비됨"까지 걸리는 시간.</summary>
     public TimeSpan PrepareDelay { get; init; } = TimeSpan.FromMilliseconds(300);
     public TimeSpan ExposureDuration { get; init; } = TimeSpan.FromMilliseconds(200);
@@ -50,12 +55,14 @@ public sealed class SimulatorHost : IAsyncDisposable
     private uint _frameNumber;
     private bool _interlockOnNextExposure;
     private bool _dropNextImage;
+    private bool _objectPresent = true;
     private DateTime _stallUntilUtc = DateTime.MinValue;
 
     public SimulatorHost(SimulatorOptions? options = null)
     {
         _options = options ?? new SimulatorOptions();
-        Phantom = new PhantomSource(_options.ImageWidth, _options.ImageHeight, _options.Seed);
+        Phantom = CreatePhantom(_options, out string source);
+        ImageSource = source;
         _detector = new FrameServer("디텍터", _options.DetectorControlPort, HandleDetectorAsync,
             () => SetDetectorState(VirtualDeviceState.Idle), Write);
         _generator = new FrameServer("제너레이터", _options.GeneratorPort, HandleGeneratorAsync,
@@ -64,6 +71,18 @@ public sealed class SimulatorHost : IAsyncDisposable
     }
 
     public PhantomSource Phantom { get; }
+    /// <summary>영상의 바탕이 무엇인지 사람이 읽게 적은 것.</summary>
+    public string ImageSource { get; }
+    /// <summary>false면 디텍터 앞에 아무것도 없다: 노출하면 플랫 프레임이 나온다(보정용).</summary>
+    public bool ObjectPresent
+    {
+        get { lock (_gate) { return _objectPresent; } }
+        set
+        {
+            lock (_gate) { _objectPresent = value; }
+            Write(value ? "피사체를 놓음" : "피사체를 치움(플랫 촬영용)");
+        }
+    }
     public int DetectorControlPort => _detector.Port;
     public int DetectorImagePort { get; private set; }
     public int GeneratorPort => _generator.Port;
@@ -84,6 +103,7 @@ public sealed class SimulatorHost : IAsyncDisposable
         DetectorImagePort = ((IPEndPoint)_imageListener.LocalEndpoint).Port;
         _imageAcceptLoop = Task.Run(AcceptImageClientsAsync);
         Write($"시뮬레이터 시작: 디텍터 {DetectorControlPort}/{DetectorImagePort}, 제너레이터 {GeneratorPort}");
+        Write($"영상 바탕: {ImageSource} ({Phantom.Width}×{Phantom.Height})");
     }
 
     // ---- 오류 주입 ----
@@ -313,7 +333,8 @@ public sealed class SimulatorHost : IAsyncDisposable
         // 같은 프로세스 안의 디텍터가 촬영 대기 중이면 영상을 읽어 보낸다.
         if (DetectorState == VirtualDeviceState.Armed)
         {
-            await SendImageAsync(FrameKind.Exposure, Phantom.CreateExposure(mAs), allowDrop: true).ConfigureAwait(false);
+            ushort[] pixels = ObjectPresent ? Phantom.CreateExposure(mAs) : Phantom.CreateFlat();
+            await SendImageAsync(FrameKind.Exposure, pixels, allowDrop: true).ConfigureAwait(false);
         }
         else
         {
@@ -382,6 +403,27 @@ public sealed class SimulatorHost : IAsyncDisposable
     }
 
     private void Write(string message) => Log?.Invoke(message);
+
+    private static PhantomSource CreatePhantom(SimulatorOptions options, out string source)
+    {
+        if (!string.IsNullOrEmpty(options.SourceImagePath) && File.Exists(options.SourceImagePath))
+        {
+            try
+            {
+                AcqCore.Dicom.DicomPixelReader.Gray16Image image = AcqCore.Dicom.DicomPixelReader.ReadGray16(options.SourceImagePath);
+                source = $"공개 영상 {Path.GetFileName(options.SourceImagePath)}";
+                // MONOCHROME1은 값이 클수록 어둡게 보인다(공기 쪽).
+                return PhantomSource.FromDisplayImage(image.Pixels, image.Width, image.Height, image.IsMonochrome1, options.Seed);
+            }
+            catch (Exception e) when (e is IOException or NotSupportedException or FellowOakDicom.DicomDataException or FellowOakDicom.DicomFileException)
+            {
+                source = $"합성 팬텀(공개 영상을 읽지 못함: {e.Message})";
+                return new PhantomSource(options.ImageWidth, options.ImageHeight, options.Seed);
+            }
+        }
+        source = "합성 팬텀";
+        return new PhantomSource(options.ImageWidth, options.ImageHeight, options.Seed);
+    }
 
     public async ValueTask DisposeAsync()
     {

@@ -8,7 +8,48 @@ public sealed class PhantomSource
 {
     private readonly Random _noise;
 
-    public PhantomSource(int width, int height, int seed)
+    public PhantomSource(int width, int height, int seed) : this(width, height, seed, null)
+    {
+    }
+
+    /// <summary>
+    /// 공개 영상(표시용 16비트 흑백)을 바탕으로 쓴다. 표시 값을 디텍터 신호처럼 보이게 선형으로 옮긴다:
+    /// 밝게 보이는 곳(뼈)은 신호가 작고 어둡게 보이는 곳(공기)은 신호가 크다. 물리 모델이 아니라 데모용 변환이다.
+    /// </summary>
+    public static PhantomSource FromDisplayImage(ushort[] pixels, int width, int height, bool brightIsAir, int seed)
+    {
+        ArgumentNullException.ThrowIfNull(pixels);
+        if (pixels.Length != width * height)
+        {
+            throw new ArgumentException("화소 수가 너비 × 높이와 다릅니다.", nameof(pixels));
+        }
+        // 양 끝 0.5%를 잘라 범위를 정한다.
+        var histogram = new int[65536];
+        foreach (ushort p in pixels)
+        {
+            histogram[p]++;
+        }
+        int cut = pixels.Length / 200;
+        int low = 0;
+        for (int sum = 0; low < 65535 && (sum += histogram[low]) <= cut; low++)
+        {
+        }
+        int high = 65535;
+        for (int sum = 0; high > low && (sum += histogram[high]) <= cut; high--)
+        {
+        }
+        double range = Math.Max(1, high - low);
+        var clean = new ushort[pixels.Length];
+        for (int i = 0; i < clean.Length; i++)
+        {
+            double normalized = Math.Clamp((pixels[i] - low) / range, 0.0, 1.0);
+            double exposure = brightIsAir ? normalized : 1.0 - normalized;
+            clean[i] = (ushort)(4000 + exposure * 34000);
+        }
+        return new PhantomSource(width, height, seed, clean);
+    }
+
+    private PhantomSource(int width, int height, int seed, ushort[]? clean)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 16);
         ArgumentOutOfRangeException.ThrowIfLessThan(height, 16);
@@ -29,7 +70,7 @@ public sealed class PhantomSource
                 int i = y * width + x;
                 double u = (x + 0.5) / width - 0.5;  // -0.5..0.5
                 double v = (y + 0.5) / height - 0.5;
-                Clean[i] = (ushort)PhantomSignal(u, v);
+                Clean[i] = clean is null ? (ushort)PhantomSignal(u, v) : clean[i];
 
                 // 오프셋: 바닥 값 + 세로줄 무늬 + 화소마다 조금씩 다른 값
                 Offset[i] = (ushort)(200 + (x % 64 == 0 ? 40 : 0) + fixedPattern.Next(0, 12));
