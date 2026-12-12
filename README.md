@@ -8,8 +8,48 @@
 
 ## 지금 상태
 
-M2(장비와 워크플로우)까지 만들었습니다. C++ 엔진과 C++/CLI 브리지, 가상 디텍터·제너레이터, 촬영 상태 기계와 WPF 화면이 있습니다. 검사를 고르고 촬영 단추를 누르면 합성 팬텀 영상을 받아 처리해 보여 줍니다. DICOM과 AI는 아직 없습니다. 장비 프로토콜은 `docs/protocol.md`에 있습니다.
+M3(DICOM, 보정, 검토 화면)까지 만들었습니다. 워크리스트에서 검사를 받아 촬영하고, 검토 화면에서 창(W/L)과 처리 단계를 바꿔 본 뒤 DX 파일로 저장해 PACS로 보냅니다. 보정 마법사로 다크·플랫·불량 화소 지도를 얻고, 로그 화면에서 전이 기록을 봅니다. AI 미리보기는 아직 없습니다(M4).
 
+- 장비 프로토콜: `docs/protocol.md`
+- DX 파일에 넣는 속성: `docs/dx-attributes.md`
+
+## 실행
+
+시뮬레이터를 먼저 켜고 앱을 켭니다.
+
+```powershell
+src\AcqCore.Simulators\bin\Debug\net10.0-windows\AcqCore.Simulators.exe
+```
+
+```powershell
+src\AcqCore.App\bin\Debug\net10.0-windows\AcqCore.App.exe
+```
+
+시뮬레이터에는 가상 디텍터·제너레이터와 가상 PACS(127.0.0.1:47104, AE 제목 `SIMPACS`)가 들어 있습니다. 가상 PACS는 워크리스트 조회(C-FIND)에 가짜 검사 4건을 돌려주고 저장(C-STORE)을 받습니다.
+
+공개 흉부 영상을 바탕으로 쓰려면 한 번 받아 둡니다. 없으면 합성 팬텀으로 동작합니다.
+
+```powershell
+.\tools\Get-TestData.ps1
+```
+
+다른 PACS(예: Orthanc)로 보내려면 앱 실행 파일 옆에 `acqcore.json`을 둡니다.
+
+```json
+{ "Host": "127.0.0.1", "Port": 4242, "CalledAeTitle": "ORTHANC", "CallingAeTitle": "ACQCORE" }
+```
+
+Orthanc를 Docker로 띄우는 설정은 `tools/orthanc/`에 있습니다. 워크리스트 파일을 쓰고 띄웁니다.
+
+```powershell
+src\AcqCore.Simulators\bin\Debug\net10.0-windows\AcqCore.Simulators.exe --write-worklist tools\orthanc\worklists
+```
+
+```powershell
+docker compose -f tools\orthanc\docker-compose.yml up -d
+```
+
+이 설정은 인증을 끈 데모용이고 포트를 이 PC(127.0.0.1)에만 엽니다.
 ## 구조
 
 | 프로젝트 | 언어 | 역할 |
@@ -50,6 +90,8 @@ Get-ChildItem tests -Filter *.csproj -Recurse | ForEach-Object { dotnet test $_.
 
 ## 출처와 라이선스
 
-쓰는 공개 자료(영상, 모델)의 출처와 라이선스는 받는 시점에 이 절에 적습니다. M0에는 아직 없습니다.
+영상과 모델은 저장소에 넣지 않고, 받는 스크립트와 체크섬만 둡니다.
 
+- 흉부 영상(CR 1장): The Cancer Imaging Archive의 COVID-19-AR 컬렉션, CC BY 4.0. Desai S, Baghal A, Wongsurawat T, et al. (2020). DOI: [10.7937/tcia.2020.py71-5978](https://doi.org/10.7937/tcia.2020.py71-5978). 인용 문구 전체는 DOI 쪽의 안내를 따릅니다. 시뮬레이터가 이 영상을 원시 영상의 바탕으로 씁니다(잡음, 게인 얼룩, 불량 화소를 더함).
+- fo-dicom 5.2.6 (MS-PL): NuGet으로 받습니다.
 - OpenCV (Apache-2.0), GoogleTest (BSD-3-Clause): vcpkg로 받습니다.
