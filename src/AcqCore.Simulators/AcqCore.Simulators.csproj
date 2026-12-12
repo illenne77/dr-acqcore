@@ -6,6 +6,12 @@
     <UseWPF>true</UseWPF>
   </PropertyGroup>
 
+  <!-- 테마는 앱의 것을 그대로 씁니다. -->
+  <ItemGroup>
+    <Page Include="..\AcqCore.App\Theme\Dark.xaml" Link="Theme\Dark.xaml" />
+    <Compile Include="..\AcqCore.App\Theme\DarkTitleBar.cs" Link="Theme\DarkTitleBar.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\AcqCore.Devices\AcqCore.Devices.csproj" />
     <ProjectReference Include="..\AcqCore.Dicom\AcqCore.Dicom.csproj" />

@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        AcqCore.Theme.DarkTitleBar.Apply(this);
         _host = new SimulatorHost(new SimulatorOptions { SourceImagePath = SampleData.FindSourceImage() });
         _host.Log += message => Dispatcher.BeginInvoke(() => AddLog(message));
         _host.StateChanged += () => Dispatcher.BeginInvoke(ShowState);
