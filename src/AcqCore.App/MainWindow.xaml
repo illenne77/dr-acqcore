@@ -45,7 +45,9 @@
 
         <!-- 이벤트 기록 -->
         <Border DockPanel.Dock="Bottom" BorderBrush="#FFCBD2D9" BorderThickness="0,1,0,0" Height="150">
-            <ListBox ItemsSource="{Binding LogLines}" FontFamily="Consolas" FontSize="12" BorderThickness="0" />
+            <!-- 최대 500줄이라 가상화를 끄고 화소 단위로 스크롤한다 -->
+            <ListBox x:Name="LogList" ItemsSource="{Binding LogLines}" FontFamily="Consolas" FontSize="12" BorderThickness="0"
+                     VirtualizingPanel.IsVirtualizing="False" ScrollViewer.CanContentScroll="False" />
         </Border>
 
         <Grid Margin="12">
