@@ -57,6 +57,33 @@ public class ViewModelTests
     }
 
     [Fact]
+    public async Task Prepare_is_disabled_until_the_devices_are_connected()
+    {
+        (_, ShellViewModel shell) = Create();
+        shell.Worklist.SelectedItem = shell.Worklist.Items[0];
+        shell.Worklist.SelectCommand.Execute(null);
+        Assert.Equal(WorkflowState.PatientSelected, shell.State);
+
+        Assert.False(shell.Acquisition.PrepareCommand.CanExecute(null));
+
+        await shell.ConnectCommand.ExecuteAsync(null);
+        Assert.True(shell.Acquisition.PrepareCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Connect_is_disabled_in_Fault_so_only_acknowledge_reconnects()
+    {
+        (Rig rig, ShellViewModel shell) = Create();
+        rig.Detector.FailConnect = true;
+        await shell.ConnectCommand.ExecuteAsync(null);
+
+        Assert.True(shell.IsFault);
+        Assert.False(shell.IsDetectorConnected);
+        Assert.False(shell.ConnectCommand.CanExecute(null));
+        Assert.True(shell.AcknowledgeFaultCommand.CanExecute(null));
+    }
+
+    [Fact]
     public void Selecting_a_study_loads_its_protocol_technique()
     {
         (_, ShellViewModel shell) = Create();

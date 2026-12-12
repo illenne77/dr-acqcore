@@ -64,7 +64,9 @@ public sealed class AcquisitionViewModel : ObservableObject
         _workflow = workflow;
         PrepareCommand = new AsyncRelayCommand(
             () => _workflow.PrepareAsync(),
-            () => _workflow.State == WorkflowState.PatientSelected);
+            // 장비에 연결된 뒤에만 준비할 수 있다.
+            () => _workflow.State == WorkflowState.PatientSelected
+                  && _workflow.IsDetectorConnected && _workflow.IsGeneratorConnected);
         ExposeCommand = new AsyncRelayCommand(
             () => _workflow.ExposeAsync(Kilovolts, MilliampereSeconds),
             () => _workflow.State == WorkflowState.Ready && IsTechniqueValid);
@@ -146,7 +148,8 @@ public sealed class ShellViewModel : ObservableObject
 
         ConnectCommand = new AsyncRelayCommand(
             () => _workflow.ConnectAsync(),
-            () => !IsDetectorConnected || !IsGeneratorConnected);
+            // 오류 상태에서는 "확인하고 재연결"만 쓴다.
+            () => _workflow.State != WorkflowState.Fault && (!IsDetectorConnected || !IsGeneratorConnected));
         AcknowledgeFaultCommand = new AsyncRelayCommand(
             () => _workflow.AcknowledgeFaultAsync(),
             () => _workflow.State == WorkflowState.Fault);
