@@ -8,7 +8,7 @@
 
 ![시연: 장비 연결부터 촬영, 검토 도구(확대, 회전, 좌우 표시), AI 히트맵, PACS 전송, 로그까지](docs/media/demo.gif)
 
-위 GIF 속 흉부 영상은 The Cancer Imaging Archive의 COVID-19-AR 컬렉션(CC BY 4.0)에서 온 것이고, 시뮬레이터가 잡음과 얼룩을 더한 뒤 엔진이 처리한 모습입니다. GIF를 찍은 뒤 시험 영상을 NIH ChestX-ray14의 한 장으로 바꿨으므로, 지금 `tools\Get-TestData.ps1`로 받아 실행하면 다른 영상이 보입니다. 출처는 아래 "출처와 라이선스"에 있습니다.
+화면 속 흉부 영상은 NIH Clinical Center의 ChestX-ray14에서 온 한 장이고, 시뮬레이터가 잡음과 얼룩을 더한 뒤 엔진이 처리한 모습입니다. 출처는 아래 "출처와 라이선스"에 있습니다.
 
 ## 만든 이유
 
@@ -93,7 +93,7 @@ python -m venv .venv
 
 `testdata\downloaded\chest-nih.onnx`가 생기고, 앱이 이 파일을 찾아 씁니다. 점수는 참고용이고 진단이 아닙니다. 0.5가 모델의 기준점입니다. 내보낼 때 쓴 패키지 버전은 `tools/ai-reference.json`에 있습니다.
 
-히트맵은 class activation map으로 계산합니다. 격자가 7×7이라 위치는 대략이고, 색은 그 지도 안에서의 상대값입니다. 병변의 위치를 뜻하지 않습니다(`docs/decisions/ADR-0007-ai-activation-map.md`). M6 전에 만든 모델 파일에는 이 출력이 없으니 스크립트를 다시 돌립니다.
+히트맵은 class activation map으로 계산합니다. 격자가 7×7이라 위치는 대략입니다. 영상 위 표시는 처음에 꺼져 있고, 켜면 그 소견 쪽으로 본 칸만 그리며 점수가 낮을수록 옅게 그립니다. 병변의 위치를 뜻하지 않습니다(`docs/decisions/ADR-0007-ai-activation-map.md`). M6 전에 만든 모델 파일에는 이 출력이 없으니 스크립트를 다시 돌립니다.
 
 ## 구조
 
@@ -165,7 +165,6 @@ Get-ChildItem tests -Filter *.csproj -Recurse | ForEach-Object { dotnet test $_.
 
 영상과 모델은 저장소에 넣지 않고, 받는 스크립트와 체크섬만 둡니다. 시연 GIF(`docs/media/demo.gif`)에는 아래 흉부 영상을 처리한 화면이 들어 있습니다.
 - 시험 영상(1장): NIH ChestX-ray14의 `00000661_000.png`, NIH Clinical Center 제공(<https://nihcc.app.box.com/v/ChestXray-NIHCC>). 이용에 제한이 없고, 다운로드 사이트 링크·NIH Clinical Center 표기·아래 CVPR 2017 논문 인용을 요구합니다(같은 사이트의 `FAQ_CHESTXRAY.pdf` Q04, 2026-12-13 확인). 심장비대(Cardiomegaly) 영상이고 같은 사이트의 `BBox_List_2017.csv`에 위치 상자가 있습니다. `tools\Get-TestData.ps1`이 2 GB 묶음을 흘려 읽어 이 한 장만 남기고 DICOM 파일로 감쌉니다(8비트 PNG, 1024×1024). 시뮬레이터가 이 영상을 원시 영상의 바탕으로 씁니다(잡음, 게인 얼룩, 불량 화소를 더함). 이 영상이 아래 모델의 학습에 쓰였는지는 확인하지 못했습니다(NIH의 `test_list.txt`에는 들어 있습니다).
-- 시연 GIF 속 흉부 영상(CR 1장, 예전 시험 영상): The Cancer Imaging Archive의 COVID-19-AR 컬렉션, CC BY 4.0. Desai S, Baghal A, Wongsurawat T, et al. (2020). DOI: [10.7937/tcia.2020.py71-5978](https://doi.org/10.7937/tcia.2020.py71-5978). 인용 문구 전체는 DOI 쪽의 안내를 따릅니다.
 - 흉부 분류 모델: TorchXRayVision DenseNet121, 가중치 `densenet121-res224-nih`. 코드는 Apache-2.0입니다. 가중치의 이용 조건은 원문을 확인하지 못했습니다(`docs/decisions/ADR-0002-ai-model-weights.md`). Cohen JP et al., "TorchXRayVision: A library of chest X-ray datasets and models", MIDL 2022, [arXiv:2111.00595](https://arxiv.org/abs/2111.00595).
 - 그 가중치의 학습 데이터: NIH ChestX-ray14, NIH Clinical Center 제공(<https://nihcc.app.box.com/v/ChestXray-NIHCC>). Wang X et al., "ChestX-ray8: Hospital-scale Chest X-ray Database and Benchmarks on Weakly-Supervised Classification and Localization of Common Thorax Diseases", CVPR 2017, doi:[10.1109/CVPR.2017.369](https://doi.org/10.1109/CVPR.2017.369).
 - 히트맵 계산 방법: Zhou B et al., "Learning Deep Features for Discriminative Localization", CVPR 2016, [arXiv:1512.04150](https://arxiv.org/abs/1512.04150).
