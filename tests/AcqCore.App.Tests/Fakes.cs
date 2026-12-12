@@ -148,6 +148,35 @@ internal sealed class FakeProcessedImage(int width, int height, ProcessingOption
         return new float[size * size];
     }
     public bool RenderTo(IntPtr buffer, int stride, WindowSetting window) => !IsDisposed;
+
+    /// <summary>처리 결과에서 지금까지 겹쳐 적용된 방향.</summary>
+    public ImageOrientation Orientation { get; private init; }
+
+    public IProcessedImage Reorient(ImageOrientation orientation)
+    {
+        ObjectDisposedException.ThrowIf(IsDisposed, this);
+        bool swaps = orientation.QuarterTurnsCw % 2 == 1;
+        return new FakeProcessedImage(swaps ? Height : Width, swaps ? Width : Height, Options)
+        {
+            Orientation = Orientation.Then(orientation),
+        };
+    }
+
+    /// <summary>이 영상이 표시를 새긴 사본이면 그 표시와 글자 값.</summary>
+    public IReadOnlyList<ImageMarker> BurnedMarkers { get; private init; } = [];
+    public ushort BurnedValue { get; private init; }
+
+    public IProcessedImage WithMarkers(IReadOnlyList<ImageMarker> markers, ushort value)
+    {
+        ObjectDisposedException.ThrowIf(IsDisposed, this);
+        return new FakeProcessedImage(Width, Height, Options)
+        {
+            Orientation = Orientation,
+            BurnedMarkers = markers.ToArray(),
+            BurnedValue = value,
+        };
+    }
+
     public void Dispose() => IsDisposed = true;
 }
 
@@ -161,6 +190,9 @@ internal sealed class FakeProcessing : IImageProcessingService
     public Exception? ProcessError { get; set; }
     public List<FakeProcessedImage> Produced { get; } = [];
     public List<string> Files { get; } = [];
+
+    public MarkerShapeInfo GetMarkerShape(MarkerKind kind) =>
+        new([(0, 0), (0, 1), (0.6, 1)], 0.6, 0.14, 0.26);
 
     public void SetDark(RawFrame dark) => Dark = dark;
     public void SetFlat(RawFrame flat) => Flat = flat;
@@ -300,6 +332,8 @@ internal sealed class FakeAi : IAiPreviewService
     /// <summary>끝나기 전에 기다릴 관문. 늦은 추론을 흉내 낸다.</summary>
     public TaskCompletionSource? Gate { get; set; }
     public int Calls { get; private set; }
+    /// <summary>false면 활성 지도 없는 예전 모델 파일을 흉내 낸다.</summary>
+    public bool WithCams { get; set; } = true;
 
     public async Task<AcqCore.Ai.AiResult> AnalyzeAsync(IProcessedImage image, CancellationToken cancellationToken)
     {
@@ -314,6 +348,16 @@ internal sealed class FakeAi : IAiPreviewService
         }
         image.ToAiInput(4, 0, 1, true); // 버려진 영상이면 여기서 ObjectDisposedException
         return new AcqCore.Ai.AiResult("TEST MODEL", "CPU",
-            [new("Cardiomegaly", 0.41f), new("Infiltration", 0.57f), new("Mass", 0.17f)], 12.3);
+            [new("Cardiomegaly", 0.41f), new("Infiltration", 0.57f), new("Mass", 0.17f)], 12.3)
+        {
+            Cams = WithCams
+                ? new Dictionary<string, AcqCore.Ai.AiCam>
+                {
+                    ["Cardiomegaly"] = new(2, 2, [0f, 0f, 0f, 4f]),
+                    ["Infiltration"] = new(2, 2, [-1f, 1f, 0f, 3f]),
+                    ["Mass"] = new(2, 2, [5f, 5f, 5f, 5f]),
+                }
+                : new Dictionary<string, AcqCore.Ai.AiCam>(),
+        };
     }
 }

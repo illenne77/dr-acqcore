@@ -17,6 +17,89 @@ public sealed record ProcessingOptions(bool Offset = true, bool Gain = true, boo
     public static ProcessingOptions None { get; } = new(false, false, false, false, false);
 }
 
+/// <summary>
+/// 영상을 놓는 방향. 90도 회전과 뒤집기를 몇 번 겹쳐도 여덟 가지 중 하나다.
+/// 뜻: 먼저 좌우로 뒤집고(FlipHorizontal), 그다음 시계 방향으로 90도씩 QuarterTurnsCw번(0..3) 돌린다. 엔진의 Orientation과 같다.
+/// </summary>
+public readonly record struct ImageOrientation(int QuarterTurnsCw, bool FlipHorizontal)
+{
+    public static readonly ImageOrientation Identity = new(0, false);
+    public static readonly ImageOrientation RotateCw = new(1, false);
+    public static readonly ImageOrientation RotateCcw = new(3, false);
+    public static readonly ImageOrientation MirrorHorizontal = new(0, true);
+    /// <summary>상하 뒤집기는 좌우로 뒤집고 180도 돌린 것과 같다.</summary>
+    public static readonly ImageOrientation MirrorVertical = new(2, true);
+
+    public bool IsIdentity => QuarterTurnsCw == 0 && !FlipHorizontal;
+
+    /// <summary>이 방향으로 놓은 영상에 next를 이어서 적용한 것과 같은 한 번의 방향.</summary>
+    public ImageOrientation Then(ImageOrientation next)
+    {
+        // 좌우 뒤집기 F와 회전 R 사이에는 F·R^q = R^(-q)·F 가 성립한다.
+        int turns = next.FlipHorizontal ? next.QuarterTurnsCw - QuarterTurnsCw : next.QuarterTurnsCw + QuarterTurnsCw;
+        return new ImageOrientation(((turns % 4) + 4) % 4, FlipHorizontal ^ next.FlipHorizontal);
+    }
+
+    public override string ToString() => (QuarterTurnsCw, FlipHorizontal) switch
+    {
+        (0, false) => "원래 방향",
+        (_, false) => $"시계 방향 {QuarterTurnsCw * 90}도",
+        (0, true) => "좌우 뒤집음",
+        _ => $"좌우 뒤집고 시계 방향 {QuarterTurnsCw * 90}도",
+    };
+}
+
+public enum MarkerKind
+{
+    Left,
+    Right,
+}
+
+/// <summary>
+/// 영상 위의 좌우 표시 글자 하나. 좌표는 화소 격자의 연속 좌표(화소 (i, j)는 [i, i+1) × [j, j+1))이고 글자 상자의 중심이다.
+/// </summary>
+public readonly record struct ImageMarker(MarkerKind Kind, double X, double Y)
+{
+    public char Letter => Kind == MarkerKind.Left ? 'L' : 'R';
+
+    /// <summary>
+    /// 가로 width, 세로 height인 영상을 orientation대로 돌렸을 때 이 표시가 가는 자리.
+    /// 표시는 몸의 같은 곳을 따라가고, 글자 자체는 돌거나 뒤집히지 않는다.
+    /// </summary>
+    public ImageMarker Reoriented(ImageOrientation orientation, int width, int height)
+    {
+        double x = X;
+        double y = Y;
+        double w = width;
+        double h = height;
+        if (orientation.FlipHorizontal)
+        {
+            x = w - x;
+        }
+        for (int i = 0; i < orientation.QuarterTurnsCw; i++)
+        {
+            // 시계 방향 90도: 왼쪽 아래 구석이 왼쪽 위로 간다.
+            (x, y) = (h - y, x);
+            (w, h) = (h, w);
+        }
+        return this with { X = x, Y = y };
+    }
+}
+
+/// <summary>표시 글자의 크기 규칙. 화면에 그릴 때와 파일에 새길 때 같은 값을 쓴다.</summary>
+public static class MarkerRules
+{
+    /// <summary>글자 높이(화소): 영상 짧은 변의 6%, 최소 8.</summary>
+    public static double HeightFor(int imageWidth, int imageHeight) =>
+        Math.Max(8, 0.06 * Math.Min(imageWidth, imageHeight));
+}
+
+/// <summary>
+/// 표시 글자의 모양(엔진이 파일에 새기는 것과 같다). Outline은 한 줄로 잇는 꺾은선의 꼭짓점이고,
+/// 좌표는 글자 상자 기준(세로 0..1, 가로 0..Aspect)이다. 굵기는 글자 높이에 대한 비율이다.
+/// </summary>
+public sealed record MarkerShapeInfo(IReadOnlyList<(double X, double Y)> Outline, double Aspect, double StrokeRatio, double OutlineRatio);
+
 public sealed record CalibrationStatus(bool HasDark, bool HasFlat, bool HasDefectMap);
 
 public sealed record StageTime(string Name, double Milliseconds);
@@ -41,6 +124,18 @@ public interface IProcessedImage : IDisposable
     /// 이미 Dispose됐으면 아무것도 쓰지 않고 false를 돌려준다.
     /// </summary>
     bool RenderTo(IntPtr buffer, int stride, WindowSetting window);
+
+    /// <summary>
+    /// 방향을 바꾼 새 영상을 만든다. 이 영상은 그대로 남고, 단계 시간은 새 영상에 그대로 옮겨 간다.
+    /// 이미 Dispose됐으면 ObjectDisposedException.
+    /// </summary>
+    IProcessedImage Reorient(ImageOrientation orientation);
+
+    /// <summary>
+    /// 표시 글자를 새긴 사본을 만든다. 이 영상은 그대로 남는다. 글자는 value로, 테두리는 그 반대 값으로 그린다.
+    /// 글자 높이는 <see cref="MarkerRules.HeightFor"/>를 따른다. 이미 Dispose됐으면 ObjectDisposedException.
+    /// </summary>
+    IProcessedImage WithMarkers(IReadOnlyList<ImageMarker> markers, ushort value);
 }
 
 /// <summary>브리지를 감싼 서비스. 엔진 호출은 작업 스레드에서 한다.</summary>
@@ -58,6 +153,8 @@ public interface IImageProcessingService
     void SaveCalibration(string path);
     void LoadCalibration(string path);
     Task<IProcessedImage> ProcessAsync(RawFrame raw, ProcessingOptions options, CancellationToken cancellationToken = default);
+    /// <summary>표시 글자의 모양. 화면에서 파일에 새길 것과 같은 모양을 그릴 때 쓴다.</summary>
+    MarkerShapeInfo GetMarkerShape(MarkerKind kind);
 }
 
 /// <summary>DICOM 워크리스트 조회, DX 저장, PACS 전송. 전송에 실패한 파일은 대기열에 남는다.</summary>
@@ -74,8 +171,9 @@ public interface IDicomService
     int PendingCount { get; }
 }
 
+/// <param name="Orientation">영상이 디텍터에서 온 방향에서 얼마나 돌았는지. 화소는 이미 돌아가 있고, 방향 속성을 맞추는 데 쓴다.</param>
 public sealed record DxSaveRequest(StudyItem Study, IProcessedImage Image, WindowSetting Window,
-    double Kilovolts, double MilliampereSeconds);
+    double Kilovolts, double MilliampereSeconds, ImageOrientation Orientation = default);
 
 public sealed class DicomUnavailableException(string message, Exception? inner = null) : Exception(message, inner);
 

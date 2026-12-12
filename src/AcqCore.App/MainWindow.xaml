@@ -2,96 +2,111 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:AcqCore.App.Controls"
-        Title="AcqCore Studio (데모, 진단용 아님)" Height="860" Width="1320" MinHeight="640" MinWidth="1000">
+        Title="AcqCore Studio (데모, 진단용 아님)" Height="860" Width="1320" MinHeight="640" MinWidth="1000"
+        Style="{StaticResource WindowStyle}">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
         <controls:DefectMapToImageConverter x:Key="DefectMapToImage" />
-        <Style TargetType="Button">
-            <Setter Property="Padding" Value="12,6" />
-            <Setter Property="Margin" Value="0,4,0,0" />
-        </Style>
-        <Style x:Key="SectionTitle" TargetType="TextBlock">
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,0,0,6" />
-        </Style>
     </Window.Resources>
     <DockPanel>
         <!-- 상태 막대: 워크플로우 단계와 장비 연결 -->
-        <Border DockPanel.Dock="Top" Background="#FF1F2933" Padding="12,8">
+        <Border DockPanel.Dock="Top" Background="{StaticResource Brush.Panel}" BorderBrush="{StaticResource Brush.Border}"
+                BorderThickness="0,0,0,1" Padding="16,8">
             <DockPanel>
-                <Button DockPanel.Dock="Right" Content="장비 연결" Command="{Binding ConnectCommand}" Margin="12,0,0,0" />
+                <Button DockPanel.Dock="Right" Content="장비 연결" Command="{Binding ConnectCommand}" Margin="16,0,0,0" />
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding PendingSendText}" Foreground="#FFFBBF24" FontWeight="SemiBold" Margin="0,0,16,0" />
-                    <CheckBox Content="디텍터" IsChecked="{Binding IsDetectorConnected, Mode=OneWay}" IsHitTestVisible="False" Focusable="False" Foreground="White" Margin="0,0,12,0" />
-                    <CheckBox Content="제너레이터" IsChecked="{Binding IsGeneratorConnected, Mode=OneWay}" IsHitTestVisible="False" Focusable="False" Foreground="White" />
+                    <TextBlock Text="{Binding PendingSendText}" Foreground="{StaticResource Brush.Warning}" FontWeight="SemiBold"
+                               VerticalAlignment="Center" Margin="0,0,16,0" />
+                    <CheckBox Content="디텍터" IsChecked="{Binding IsDetectorConnected, Mode=OneWay}" Style="{StaticResource StatusLight}" Margin="0,0,14,0" />
+                    <CheckBox Content="제너레이터" IsChecked="{Binding IsGeneratorConnected, Mode=OneWay}" Style="{StaticResource StatusLight}" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="단계: " Foreground="#FFCBD2D9" />
-                    <TextBlock Text="{Binding StateText}" Foreground="White" FontWeight="SemiBold" />
-                    <TextBlock Text="   포트폴리오·교육용 데모 · 진단용 아님 · 가상 장비 전용" Foreground="#FF9AA5B1" />
+                    <TextBlock Text="AcqCore Studio" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <Border Background="{StaticResource Brush.AccentMuted}" CornerRadius="11" Padding="12,3" Margin="16,0,0,0" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="단계: " Foreground="#FFC9DDF3" />
+                            <TextBlock Text="{Binding StateText}" Foreground="White" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Text="포트폴리오·교육용 데모 · 진단용 아님 · 가상 장비 전용" Foreground="{StaticResource Brush.TextSecondary}"
+                               FontSize="12" VerticalAlignment="Center" Margin="16,0,0,0" />
                 </StackPanel>
             </DockPanel>
         </Border>
 
         <!-- 오류 알림: 이유를 보이고, 확인하면 재연결한다 -->
-        <Border DockPanel.Dock="Top" Background="#FFB91C1C" Padding="12,8"
+        <Border DockPanel.Dock="Top" Background="{StaticResource Brush.ErrorPanel}" BorderBrush="{StaticResource Brush.Error}"
+                BorderThickness="0,0,0,1" Padding="16,8"
                 Visibility="{Binding IsFault, Converter={StaticResource BoolToVisibility}}">
             <DockPanel>
-                <Button DockPanel.Dock="Right" Content="확인하고 재연결" Command="{Binding AcknowledgeFaultCommand}" Margin="12,0,0,0" />
-                <TextBlock Foreground="White" VerticalAlignment="Center" TextWrapping="Wrap">
-                    <Run Text="장비 오류: " FontWeight="SemiBold" />
+                <Button DockPanel.Dock="Right" Content="확인하고 재연결" Command="{Binding AcknowledgeFaultCommand}" Margin="16,0,0,0" />
+                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap">
+                    <Run Text="장비 오류: " FontWeight="SemiBold" Foreground="{StaticResource Brush.Error}" />
                     <Run Text="{Binding FaultReason, Mode=OneWay}" />
                 </TextBlock>
             </DockPanel>
         </Border>
 
         <!-- 최근 이벤트 -->
-        <Border DockPanel.Dock="Bottom" BorderBrush="#FFCBD2D9" BorderThickness="0,1,0,0" Height="120">
+        <Border DockPanel.Dock="Bottom" Background="{StaticResource Brush.Panel}" BorderBrush="{StaticResource Brush.Border}"
+                BorderThickness="0,1,0,0" Height="96">
             <!-- 최대 500줄이라 가상화를 끄고 화소 단위로 스크롤한다 -->
-            <ListBox x:Name="LogList" ItemsSource="{Binding LogLines}" FontFamily="Consolas" FontSize="12" BorderThickness="0"
+            <ListBox x:Name="LogList" ItemsSource="{Binding LogLines}" FontFamily="{StaticResource Font.Mono}" FontSize="12"
+                     Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource LogItem}"
                      VirtualizingPanel.IsVirtualizing="False" ScrollViewer.CanContentScroll="False" />
         </Border>
 
-        <TabControl Margin="8">
+        <TabControl>
             <TabItem Header="촬영·검토">
-                <Grid Margin="8">
+                <Grid Margin="12">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="260" />
+                        <ColumnDefinition Width="280" />
                         <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="270" />
+                        <ColumnDefinition Width="290" />
                     </Grid.ColumnDefinitions>
 
                     <!-- 워크리스트 -->
                     <Grid Grid.Column="0" Margin="0,0,12,0">
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="*" MinHeight="140" />
+                        <RowDefinition Height="*" MinHeight="160" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <DockPanel Grid.Row="0" DataContext="{Binding Worklist}">
-                        <TextBlock DockPanel.Dock="Top" Style="{StaticResource SectionTitle}">
-                            <Run Text="워크리스트 (" /><Run Text="{Binding SourceText, Mode=OneWay}" /><Run Text=")" />
-                        </TextBlock>
+                    <Border Grid.Row="0" Style="{StaticResource Card}">
+                    <DockPanel DataContext="{Binding Worklist}">
+                        <DockPanel DockPanel.Dock="Top" Margin="0,-4,0,8">
+                            <Button DockPanel.Dock="Right" Content="조회" Command="{Binding QueryCommand}" Margin="8,0,0,0" Padding="12,3" FontSize="12"
+                                    AutomationProperties.Name="워크리스트 조회" ToolTip="워크리스트 조회 (C-FIND)" />
+                            <TextBlock Style="{StaticResource SectionTitle}" Margin="0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                                <Run Text="워크리스트 (" /><Run Text="{Binding SourceText, Mode=OneWay}" /><Run Text=")" />
+                            </TextBlock>
+                        </DockPanel>
                         <StackPanel DockPanel.Dock="Bottom">
-                            <Button Content="워크리스트 조회" Command="{Binding QueryCommand}" />
-                            <Button Content="검사 선택" Command="{Binding SelectCommand}" />
-                            <Button Content="검사 닫기" Command="{Binding CancelCommand}" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="6" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0" Content="검사 선택" Command="{Binding SelectCommand}" />
+                                <Button Grid.Column="2" Content="검사 닫기" Command="{Binding CancelCommand}" />
+                            </Grid>
                             <TextBlock Margin="0,8,0,0" TextWrapping="Wrap">
-                                <Run Text="현재 검사: " />
+                                <Run Text="현재 검사: " Foreground="{StaticResource Brush.TextSecondary}" />
                                 <Run Text="{Binding CurrentStudy.AccessionNumber, Mode=OneWay, FallbackValue=없음, TargetNullValue=없음}" FontWeight="SemiBold" />
                             </TextBlock>
                         </StackPanel>
                         <ListBox ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedItem}">
                             <!-- 화면 읽기 프로그램이 레코드 전체 대신 접수 번호를 읽게 한다. -->
                             <ListBox.ItemContainerStyle>
-                                <Style TargetType="ListBoxItem">
+                                <Style TargetType="ListBoxItem" BasedOn="{StaticResource ListItem}">
                                     <Setter Property="AutomationProperties.Name" Value="{Binding AccessionNumber}" />
                                 </Style>
                             </ListBox.ItemContainerStyle>
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
-                                    <StackPanel Margin="2">
+                                    <StackPanel>
                                         <TextBlock Text="{Binding PatientName}" FontWeight="SemiBold" />
-                                        <TextBlock Foreground="#FF52606D">
+                                        <TextBlock Foreground="{StaticResource Brush.TextSecondary}" FontSize="12">
                                             <Run Text="{Binding AccessionNumber, Mode=OneWay}" />
                                             <Run Text=" · " />
                                             <Run Text="{Binding BodyPart, Mode=OneWay}" />
@@ -102,90 +117,208 @@
                             </ListBox.ItemTemplate>
                         </ListBox>
                     </DockPanel>
+                    </Border>
                     <!-- AI 미리보기: 참고용. 촬영과 전송을 막지 않는다. 스크롤 없이 보이게 워크리스트 아래에 둔다. -->
-                    <Border Grid.Row="1" DataContext="{Binding AiPreview}" Margin="0,12,0,0" Padding="8"
-                            BorderBrush="#FFCBD2D9" BorderThickness="1" CornerRadius="4"
+                    <Border Grid.Row="1" DataContext="{Binding AiPreview}" Margin="0,12,0,0" Style="{StaticResource Card}"
                             AutomationProperties.Name="AI 미리보기">
                         <StackPanel>
                             <TextBlock Text="AI 미리보기" Style="{StaticResource SectionTitle}" />
-                            <TextBlock Text="{Binding Disclaimer}" Foreground="#FFB45309" FontWeight="SemiBold"
+                            <TextBlock Text="{Binding Disclaimer}" Foreground="{StaticResource Brush.Warning}" FontWeight="SemiBold" FontSize="12"
                                        TextWrapping="Wrap" AutomationProperties.AutomationId="AiDisclaimer" />
-                            <TextBlock Text="{Binding ModelText}" Foreground="#FF52606D" FontSize="11"
-                                       TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.AutomationId="AiModel" />
-                            <ItemsControl ItemsSource="{Binding Findings}" Margin="0,6,0,0">
-                                <ItemsControl.ItemTemplate>
+                            <TextBlock Text="{Binding ModelText}" Style="{StaticResource Hint}"
+                                       Margin="0,4,0,0" AutomationProperties.AutomationId="AiModel" />
+                            <!-- 소견을 누르면 그 소견의 활성 지도를 영상 위에 보인다 -->
+                            <ListBox ItemsSource="{Binding Findings}" SelectedItem="{Binding SelectedFinding}" Margin="0,6,0,0"
+                                     Background="Transparent" BorderThickness="0" ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="AI 소견 점수">
+                                <ListBox.ItemContainerStyle>
+                                    <!-- 14줄이 스크롤 없이 들어가게 줄 사이를 두지 않는다 -->
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
+                                        <Setter Property="Cursor" Value="Hand" />
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <Border x:Name="Root" Background="Transparent" CornerRadius="2" Padding="3,0">
+                                                        <ContentPresenter />
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="Root" Property="Background" Value="{StaticResource Brush.Control}" />
+                                                        </Trigger>
+                                                        <Trigger Property="IsSelected" Value="True">
+                                                            <Setter TargetName="Root" Property="Background" Value="{StaticResource Brush.AccentMuted}" />
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
                                     <DataTemplate>
-                                        <Grid Margin="0,1">
+                                        <Grid Margin="0,0.5">
                                             <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="112" />
+                                                <ColumnDefinition Width="116" />
                                                 <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="34" />
+                                                <ColumnDefinition Width="36" />
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Grid.Column="0" Text="{Binding Label}" FontSize="11" TextTrimming="CharacterEllipsis" />
                                             <ProgressBar Grid.Column="1" Minimum="0" Maximum="100" Value="{Binding Percent, Mode=OneWay}"
-                                                         Height="8" VerticalAlignment="Center" Foreground="#FF627D98" />
-                                            <TextBlock Grid.Column="2" Text="{Binding ScoreText}" FontSize="11" TextAlignment="Right" />
+                                                         Height="6" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="2" Text="{Binding ScoreText}" FontSize="11" TextAlignment="Right"
+                                                       FontFamily="{StaticResource Font.Mono}" Foreground="{StaticResource Brush.TextSecondary}" />
                                         </Grid>
                                     </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <TextBlock Text="점수 0.50이 모델의 기준점입니다." Foreground="#FF52606D" FontSize="11"
-                                       TextWrapping="Wrap" Margin="0,4,0,0" />
-                            <TextBlock Text="{Binding StatusText}" Foreground="#FF52606D" FontSize="11"
-                                       TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.AutomationId="AiStatus" />
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="영상 위 표시" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <ComboBox Grid.Column="1" SelectedIndex="{Binding OverlayModeIndex}" AutomationProperties.Name="영상 위 표시">
+                                    <ComboBoxItem Content="끔" />
+                                    <ComboBoxItem Content="히트맵" />
+                                    <ComboBoxItem Content="윤곽선" />
+                                </ComboBox>
+                            </Grid>
+                            <TextBlock Text="{Binding OverlayText}" Style="{StaticResource Hint}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding OverlayText}" AutomationProperties.AutomationId="AiOverlayText" />
+                            <TextBlock Text="{Binding StatusLine}" Style="{StaticResource Hint}" Margin="0,4,0,0"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding StatusLine}"
+                                       AutomationProperties.AutomationId="AiStatus" />
                         </StackPanel>
                     </Border>
                     </Grid>
 
                     <!-- 처리된 영상 -->
-                    <Border Grid.Column="1" Background="Black" DataContext="{Binding Review}">
+                    <Border Grid.Column="1" Background="{StaticResource Brush.Viewport}" BorderBrush="{StaticResource Brush.Border}"
+                            BorderThickness="1" DataContext="{Binding Review}">
                         <DockPanel>
-                            <TextBlock DockPanel.Dock="Bottom" Text="{Binding StageTimesText}" Foreground="#FF9AA5B1" Margin="8,4" FontSize="12" />
-                            <controls:ProcessedImageView Image="{Binding CurrentImage}" Window="{Binding Window}" />
+                            <TextBlock DockPanel.Dock="Bottom" Text="{Binding StageTimesText}" Foreground="{StaticResource Brush.TextSecondary}"
+                                       FontFamily="{StaticResource Font.Mono}" Margin="10,6" FontSize="12" TextTrimming="CharacterEllipsis" />
+                            <Grid>
+                                <controls:ImageViewport x:Name="Viewport" Background="{StaticResource Brush.Viewport}"
+                                                        ResetToken="{Binding ViewResetToken}"
+                                                        WindowCenter="{Binding WindowCenter}" WindowWidth="{Binding WindowWidth}"
+                                                        Markers="{Binding MarkerVisuals}" PendingMarker="{Binding PendingMarker}"
+                                                        SetMarkerCommand="{Binding SetMarkerCommand}"
+                                                        AiOverlay="{Binding DataContext.AiPreview.Overlay, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        AutomationProperties.Name="영상 영역">
+                                    <controls:ProcessedImageView Image="{Binding CurrentImage}" Window="{Binding Window}" />
+                                </controls:ImageViewport>
+                                <TextBlock Text="{Binding ZoomText, ElementName=Viewport}" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                           Margin="10,8" Foreground="{StaticResource Brush.Text}" FontFamily="{StaticResource Font.Mono}"
+                                           FontSize="12" IsHitTestVisible="False" AutomationProperties.AutomationId="ZoomText" />
+                            </Grid>
                         </DockPanel>
                     </Border>
 
                     <!-- 촬영과 검토 -->
                     <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" Margin="12,0,0,0">
                         <StackPanel>
+                            <Border Style="{StaticResource Card}">
                             <StackPanel DataContext="{Binding Acquisition}">
                                 <TextBlock Text="촬영" Style="{StaticResource SectionTitle}" />
-                                <TextBlock Text="관전압 (kV, 40~150)" />
-                                <TextBox Text="{Binding Kilovolts, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,8" />
-                                <TextBlock Text="관전류량 (mAs, 0.1~500)" />
-                                <TextBox Text="{Binding MilliampereSeconds, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,8" />
-                                <Button Content="준비" Command="{Binding PrepareCommand}" />
-                                <Button Content="촬영" Command="{Binding ExposeCommand}" FontWeight="SemiBold" Padding="12,10" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="kV (40~150)" Style="{StaticResource FieldLabel}" />
+                                        <TextBox Text="{Binding Kilovolts, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="mAs (0.1~500)" Style="{StaticResource FieldLabel}" />
+                                        <TextBox Text="{Binding MilliampereSeconds, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0" />
+                                    </StackPanel>
+                                </Grid>
+                                <Button Content="준비" Command="{Binding PrepareCommand}" Margin="0,10,0,0" />
+                                <Button Content="촬영" Command="{Binding ExposeCommand}" Style="{StaticResource PrimaryButton}" Padding="12,10" />
                                 <Button Content="재촬영" Command="{Binding RetakeCommand}" />
                             </StackPanel>
+                            </Border>
 
-                            <StackPanel DataContext="{Binding Review}" Margin="0,16,0,0">
+                            <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                            <StackPanel DataContext="{Binding Review}">
                                 <TextBlock Text="검토" Style="{StaticResource SectionTitle}" />
-                                <TextBlock>
-                                    <Run Text="창 중심 (WC): " /><Run Text="{Binding WindowCenter, Mode=OneWay, StringFormat=0}" />
+                                <TextBlock Style="{StaticResource FieldLabel}">
+                                    <Run Text="창 중심 (WC): " /><Run Text="{Binding WindowCenter, Mode=OneWay, StringFormat=0}" Foreground="{StaticResource Brush.Text}" />
                                 </TextBlock>
                                 <Slider Minimum="0" Maximum="65535" Value="{Binding WindowCenter}" Margin="0,2,0,6" />
-                                <TextBlock>
-                                    <Run Text="창 너비 (WW): " /><Run Text="{Binding WindowWidth, Mode=OneWay, StringFormat=0}" />
+                                <TextBlock Style="{StaticResource FieldLabel}">
+                                    <Run Text="창 너비 (WW): " /><Run Text="{Binding WindowWidth, Mode=OneWay, StringFormat=0}" Foreground="{StaticResource Brush.Text}" />
                                 </TextBlock>
-                                <Slider Minimum="1" Maximum="65535" Value="{Binding WindowWidth}" Margin="0,2,0,6" />
-                                <Button Content="자동 창" Command="{Binding AutoWindowCommand}" />
-                                <CheckBox Content="흑백 반전 (뼈가 밝게)" IsChecked="{Binding Invert}" Margin="0,8,0,0" />
+                                <Slider Minimum="1" Maximum="65535" Value="{Binding WindowWidth}" Margin="0,2,0,2" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" Content="자동 창" Command="{Binding AutoWindowCommand}" />
+                                    <Button Grid.Column="2" Content="화면 맞춤" Command="{Binding FitViewCommand}" />
+                                </Grid>
+                                <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0"
+                                           Text="영상 위에서 휠: 확대 · 끌기: 이동 · 오른쪽 끌기: 창 조절 · 두 번 누르기: 화면 맞춤" />
+                                <CheckBox Content="흑백 반전 (뼈가 밝게)" IsChecked="{Binding Invert}" Margin="0,10,0,0" />
 
-                                <TextBlock Text="처리 단계" FontWeight="SemiBold" Margin="0,12,0,4" />
+                                <TextBlock Text="방향 (저장 파일에 반영)" Style="{StaticResource SectionTitle}" Margin="0,16,0,0" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition />
+                                        <RowDefinition />
+                                    </Grid.RowDefinitions>
+                                    <Button Grid.Row="0" Grid.Column="0" Content="⟲ 왼쪽 90°" Command="{Binding RotateLeftCommand}" AutomationProperties.Name="왼쪽으로 90도" />
+                                    <Button Grid.Row="0" Grid.Column="2" Content="⟳ 오른쪽 90°" Command="{Binding RotateRightCommand}" AutomationProperties.Name="오른쪽으로 90도" />
+                                    <Button Grid.Row="1" Grid.Column="0" Content="⇆ 좌우 뒤집기" Command="{Binding FlipHorizontalCommand}" AutomationProperties.Name="좌우 뒤집기" />
+                                    <Button Grid.Row="1" Grid.Column="2" Content="⇅ 상하 뒤집기" Command="{Binding FlipVerticalCommand}" AutomationProperties.Name="상하 뒤집기" />
+                                </Grid>
+                                <TextBlock Text="{Binding OrientationText}" Style="{StaticResource Hint}" Margin="0,6,0,0"
+                                           AutomationProperties.AutomationId="OrientationText" />
+
+                                <TextBlock Text="좌우 표시 (저장 파일에 새김)" Style="{StaticResource SectionTitle}" Margin="0,16,0,0" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" Content="L 놓기" Command="{Binding PlaceLeftMarkerCommand}" />
+                                    <Button Grid.Column="2" Content="R 놓기" Command="{Binding PlaceRightMarkerCommand}" />
+                                    <Button Grid.Column="4" Content="지우기" Command="{Binding ClearMarkersCommand}" AutomationProperties.Name="표시 지우기" />
+                                </Grid>
+                                <TextBlock Text="{Binding MarkerHintText}" Style="{StaticResource Hint}" Margin="0,6,0,0"
+                                           AutomationProperties.AutomationId="MarkerHint" />
+
+                                <TextBlock Text="처리 단계" Style="{StaticResource SectionTitle}" Margin="0,16,0,6" />
                                 <CheckBox Content="오프셋 보정" IsChecked="{Binding OffsetEnabled}" />
                                 <CheckBox Content="게인 보정" IsChecked="{Binding GainEnabled}" />
                                 <CheckBox Content="불량 화소 보정" IsChecked="{Binding DefectEnabled}" />
                                 <CheckBox Content="노이즈 저감" IsChecked="{Binding DenoiseEnabled}" />
                                 <CheckBox Content="대비 향상" IsChecked="{Binding EnhanceEnabled}" />
-                                <CheckBox Content="처리 전 영상 보기" IsChecked="{Binding ShowRaw}" Margin="0,6,0,0" />
-                                <TextBlock Text="보정 데이터가 없는 보정 단계는 건너뜁니다." Foreground="#FF52606D" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                <CheckBox Content="처리 전 영상 보기" IsChecked="{Binding ShowRaw}" Margin="0,8,0,0" />
+                                <TextBlock Text="보정 데이터가 없는 보정 단계는 건너뜁니다." Style="{StaticResource Hint}" Margin="0,4,0,0" />
 
-                                <Button Content="저장하고 전송" Command="{Binding SendCommand}" FontWeight="SemiBold" Margin="0,12,0,0" />
+                                <Button Content="저장하고 전송" Command="{Binding SendCommand}" Style="{StaticResource PrimaryButton}" Margin="0,14,0,0" Padding="12,8" />
                                 <Button Content="다음 검사" Command="{Binding NextStudyCommand}" />
                                 <Button Content="미전송 다시 보내기" Command="{Binding RetrySendCommand}" />
-                                <TextBlock Text="{Binding PendingText}" Foreground="#FFB45309" Margin="0,4,0,0" />
+                                <TextBlock Text="{Binding PendingText}" Foreground="{StaticResource Brush.Warning}" Margin="0,6,0,0" />
                             </StackPanel>
+                            </Border>
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>
@@ -197,32 +330,36 @@
                         <ColumnDefinition Width="380" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                    <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,12,0">
+                    <Border Style="{StaticResource Card}">
+                    <StackPanel>
                         <TextBlock Text="보정 마법사" Style="{StaticResource SectionTitle}" />
                         <TextBlock Text="{Binding StepText}" TextWrapping="Wrap" Margin="0,0,0,12" />
-                        <TextBlock Text="평균할 장수 (1~16)" />
-                        <TextBox Text="{Binding Frames, UpdateSourceTrigger=PropertyChanged}" Margin="0,2,0,8" />
+                        <TextBlock Text="평균할 장수 (1~16)" Style="{StaticResource FieldLabel}" />
+                        <TextBox Text="{Binding Frames, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,2" />
                         <Button Content="1. 다크 받기 (X선 없음)" Command="{Binding AcquireDarkCommand}" />
-                        <TextBlock Text="플랫 촬영 조건 (kV / mAs)" Margin="0,12,0,0" />
-                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                        <TextBlock Text="플랫 촬영 조건 (kV / mAs)" Style="{StaticResource FieldLabel}" Margin="0,14,0,0" />
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,2">
                             <TextBox Text="{Binding Kilovolts, UpdateSourceTrigger=LostFocus}" Width="80" Margin="0,0,8,0" />
                             <TextBox Text="{Binding MilliampereSeconds, UpdateSourceTrigger=LostFocus}" Width="80" />
                         </StackPanel>
                         <Button Content="2. 플랫 받기 (피사체 없음)" Command="{Binding AcquireFlatCommand}" />
-                        <TextBlock Text="상태" FontWeight="SemiBold" Margin="0,16,0,4" />
-                        <CheckBox Content="다크 (오프셋 보정)" IsChecked="{Binding HasDark, Mode=OneWay}" IsHitTestVisible="False" Focusable="False" />
-                        <CheckBox Content="플랫 (게인 보정)" IsChecked="{Binding HasFlat, Mode=OneWay}" IsHitTestVisible="False" Focusable="False" />
-                        <CheckBox Content="불량 화소 지도" IsChecked="{Binding HasDefectMap, Mode=OneWay}" IsHitTestVisible="False" Focusable="False" />
+                        <TextBlock Text="상태" Style="{StaticResource SectionTitle}" Margin="0,18,0,6" />
+                        <CheckBox Content="다크 (오프셋 보정)" IsChecked="{Binding HasDark, Mode=OneWay}" Style="{StaticResource StatusLight}" />
+                        <CheckBox Content="플랫 (게인 보정)" IsChecked="{Binding HasFlat, Mode=OneWay}" Style="{StaticResource StatusLight}" />
+                        <CheckBox Content="불량 화소 지도" IsChecked="{Binding HasDefectMap, Mode=OneWay}" Style="{StaticResource StatusLight}" />
                         <TextBlock Text="{Binding DefectText}" Margin="0,4,0,0" />
-                        <TextBlock Text="파일" FontWeight="SemiBold" Margin="0,16,0,4" />
-                        <TextBlock Text="{Binding CalibrationPath}" Foreground="#FF52606D" FontSize="11" TextWrapping="Wrap" />
+                        <TextBlock Text="파일" Style="{StaticResource SectionTitle}" Margin="0,18,0,6" />
+                        <TextBlock Text="{Binding CalibrationPath}" Style="{StaticResource Hint}" />
                         <Button Content="보정 데이터 저장" Command="{Binding SaveCommand}" />
                         <Button Content="보정 데이터 불러오기" Command="{Binding LoadCommand}" />
                         <Button Content="보정 데이터 지우기" Command="{Binding ClearCommand}" />
                     </StackPanel>
+                    </Border>
+                    </ScrollViewer>
                     <DockPanel Grid.Column="1">
                         <TextBlock DockPanel.Dock="Top" Text="불량 화소 지도 (흰 점이 불량 화소)" Style="{StaticResource SectionTitle}" />
-                        <Border Background="Black">
+                        <Border Background="{StaticResource Brush.Viewport}" BorderBrush="{StaticResource Brush.Border}" BorderThickness="1">
                             <Image Source="{Binding DefectMap, Converter={StaticResource DefectMapToImage}}" Stretch="Uniform"
                                    RenderOptions.BitmapScalingMode="NearestNeighbor" />
                         </Border>
@@ -232,16 +369,16 @@
 
             <TabItem Header="로그">
                 <DockPanel Margin="12" DataContext="{Binding EventLog}">
-                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
-                        <TextBlock Text="분류: " VerticalAlignment="Center" />
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10">
+                        <TextBlock Text="분류: " Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
                         <ComboBox ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}" Width="160" />
                         <Button Content="지우기" Command="{Binding ClearCommand}" Margin="12,0,0,0" />
                     </StackPanel>
                     <DataGrid ItemsSource="{Binding Entries}" AutoGenerateColumns="False" IsReadOnly="True"
-                              HeadersVisibility="Column" GridLinesVisibility="Horizontal" FontFamily="Consolas" FontSize="12">
+                              HeadersVisibility="Column" GridLinesVisibility="Horizontal" FontFamily="{StaticResource Font.Mono}" FontSize="12">
                         <DataGrid.Columns>
-                            <DataGridTextColumn Header="시각" Binding="{Binding Time, StringFormat=HH:mm:ss.fff}" Width="110" />
-                            <DataGridTextColumn Header="분류" Binding="{Binding Category}" Width="110" />
+                            <DataGridTextColumn Header="시각" Binding="{Binding Time, StringFormat=HH:mm:ss.fff}" Width="120" />
+                            <DataGridTextColumn Header="분류" Binding="{Binding Category}" Width="120" />
                             <DataGridTextColumn Header="내용" Binding="{Binding Message}" Width="*" />
                         </DataGrid.Columns>
                     </DataGrid>

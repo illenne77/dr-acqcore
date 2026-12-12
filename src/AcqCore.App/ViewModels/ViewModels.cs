@@ -170,6 +170,9 @@ public sealed class AcquisitionViewModel : ObservableObject
     }
 }
 
+/// <summary>화면에 그릴 좌우 표시 하나: 자리(영상 화소 좌표), 글자 높이(영상 화소), 모양.</summary>
+public sealed record MarkerVisual(MarkerKind Kind, double X, double Y, double Height, MarkerShapeInfo Shape);
+
 /// <summary>검토: W/L, 흑백 반전, 단계별 켜기·끄기, 처리 전 영상 보기, 저장·전송.</summary>
 public sealed class ReviewViewModel : ObservableObject
 {
@@ -184,12 +187,37 @@ public sealed class ReviewViewModel : ObservableObject
     private double _windowCenter = 32768;
     private double _windowWidth = 65535;
     private IProcessedImage? _windowFor;
+    private WorkflowState _lastState;
+    private int _viewResetToken;
+    private MarkerKind? _pendingMarker;
+    private readonly Dictionary<MarkerKind, MarkerShapeInfo> _markerShapes = [];
 
     public ReviewViewModel(AcquisitionWorkflow workflow)
     {
         _workflow = workflow;
         AutoWindowCommand = new RelayCommand(ApplyAutoWindow, () => CurrentImage is not null);
-        SendCommand = new AsyncRelayCommand(
+        FitViewCommand = new RelayCommand(() => ViewResetToken++, () => CurrentImage is not null);
+        _lastState = workflow.State;
+        RotateLeftCommand = new AsyncRelayCommand(() => ReorientAsync(ImageOrientation.RotateCcw, fit: true), CanReorient);
+        RotateRightCommand = new AsyncRelayCommand(() => ReorientAsync(ImageOrientation.RotateCw, fit: true), CanReorient);
+        FlipHorizontalCommand = new AsyncRelayCommand(() => ReorientAsync(ImageOrientation.MirrorHorizontal, fit: false), CanReorient);
+        FlipVerticalCommand = new AsyncRelayCommand(() => ReorientAsync(ImageOrientation.MirrorVertical, fit: false), CanReorient);
+        PlaceLeftMarkerCommand = new RelayCommand(() => TogglePending(MarkerKind.Left), CanReorient);
+        PlaceRightMarkerCommand = new RelayCommand(() => TogglePending(MarkerKind.Right), CanReorient);
+        ClearMarkersCommand = new RelayCommand(
+            () =>
+            {
+                PendingMarker = null;
+                _workflow.ClearMarkers();
+            },
+            () => _workflow.Markers.Count > 0 || PendingMarker is not null);
+        SetMarkerCommand = new RelayCommand<ImageMarker>(marker =>
+        {
+            if (_workflow.SetMarker(marker))
+            {
+                PendingMarker = null;
+            }
+        });        SendCommand = new AsyncRelayCommand(
             () => _workflow.SendAsync(Window),
             () => _workflow.State == WorkflowState.Review && !ShowRaw);
         NextStudyCommand = new RelayCommand(
@@ -258,6 +286,16 @@ public sealed class ReviewViewModel : ObservableObject
 
     public WindowSetting Window => new(WindowCenter, WindowWidth, Invert);
 
+    /// <summary>
+    /// 값이 바뀌면 영상 영역이 줌·팬을 버리고 화면 맞춤으로 돌아간다.
+    /// 새로 촬영할 때와 "화면 맞춤" 단추에서 바뀐다. 처리 단계만 바꿔 다시 처리할 때는 보던 자리를 그대로 둔다.
+    /// </summary>
+    public int ViewResetToken
+    {
+        get => _viewResetToken;
+        private set => SetProperty(ref _viewResetToken, value);
+    }
+
     public IProcessedImage? CurrentImage => _workflow.CurrentImage;
 
     public string StageTimesText => CurrentImage is { } image
@@ -273,9 +311,81 @@ public sealed class ReviewViewModel : ObservableObject
     internal Task LastReprocess { get; private set; } = Task.CompletedTask;
 
     public RelayCommand AutoWindowCommand { get; }
+    public RelayCommand FitViewCommand { get; }
+    public AsyncRelayCommand RotateLeftCommand { get; }
+    public AsyncRelayCommand RotateRightCommand { get; }
+    public AsyncRelayCommand FlipHorizontalCommand { get; }
+    public AsyncRelayCommand FlipVerticalCommand { get; }
+    public RelayCommand PlaceLeftMarkerCommand { get; }
+    public RelayCommand PlaceRightMarkerCommand { get; }
+    public RelayCommand ClearMarkersCommand { get; }
+    /// <summary>영상 영역이 부른다: 놓거나 끌어 옮긴 표시의 새 자리.</summary>
+    public RelayCommand<ImageMarker> SetMarkerCommand { get; }
     public AsyncRelayCommand SendCommand { get; }
     public RelayCommand NextStudyCommand { get; }
     public AsyncRelayCommand RetrySendCommand { get; }
+
+    /// <summary>지금 영상의 방향을 글로. 원래 방향이면 빈 글자.</summary>
+    public string OrientationText => _workflow.Orientation.IsIdentity ? "" : $"방향: {_workflow.Orientation}";
+
+    /// <summary>놓으려고 고른 표시. 값이 있으면 영상을 누른 자리에 그 표시가 놓인다.</summary>
+    public MarkerKind? PendingMarker
+    {
+        get => _pendingMarker;
+        set
+        {
+            if (SetProperty(ref _pendingMarker, value))
+            {
+                OnPropertyChanged(nameof(MarkerHintText));
+                ClearMarkersCommand.NotifyCanExecuteChanged();
+            }
+        }
+    }
+
+    public string MarkerHintText => PendingMarker switch
+    {
+        MarkerKind.Left => "영상에서 L을 놓을 자리를 누르세요.",
+        MarkerKind.Right => "영상에서 R을 놓을 자리를 누르세요.",
+        _ => _workflow.Markers.Count > 0 ? "표시는 끌어서 옮길 수 있습니다." : "",
+    };
+
+    /// <summary>화면에 그릴 표시. 저장할 때 화소에 새기는 것과 자리·크기·모양이 같다.</summary>
+    public IReadOnlyList<MarkerVisual> MarkerVisuals
+    {
+        get
+        {
+            if (CurrentImage is not { } image)
+            {
+                return [];
+            }
+            double height = MarkerRules.HeightFor(image.Width, image.Height);
+            return _workflow.Markers.Select(m => new MarkerVisual(m.Kind, m.X, m.Y, height, ShapeOf(m.Kind))).ToArray();
+        }
+    }
+
+    private MarkerShapeInfo ShapeOf(MarkerKind kind)
+    {
+        if (!_markerShapes.TryGetValue(kind, out MarkerShapeInfo? shape))
+        {
+            shape = _workflow.GetMarkerShape(kind);
+            _markerShapes[kind] = shape;
+        }
+        return shape;
+    }
+
+    private void TogglePending(MarkerKind kind) => PendingMarker = PendingMarker == kind ? null : kind;
+
+    private bool CanReorient() => _workflow.State == WorkflowState.Review && CurrentImage is not null;
+
+    private async Task ReorientAsync(ImageOrientation step, bool fit)
+    {
+        await _workflow.ReorientAsync(step);
+        if (fit)
+        {
+            // 가로와 세로가 바뀌므로 보던 자리가 의미를 잃는다.
+            ViewResetToken++;
+        }
+    }
 
     private bool SetStage(ref bool field, bool value, [System.Runtime.CompilerServices.CallerMemberName] string? name = null)
     {
@@ -310,6 +420,15 @@ public sealed class ReviewViewModel : ObservableObject
 
     internal void Refresh()
     {
+        WorkflowState state = _workflow.State;
+        if (state != _lastState)
+        {
+            if (state == WorkflowState.Exposing)
+            {
+                ViewResetToken++;
+            }
+            _lastState = state;
+        }
         IProcessedImage? image = CurrentImage;
         if (!ReferenceEquals(image, _windowFor))
         {
@@ -319,9 +438,24 @@ public sealed class ReviewViewModel : ObservableObject
         }
         OnPropertyChanged(nameof(CurrentImage));
         OnPropertyChanged(nameof(StageTimesText));
+        OnPropertyChanged(nameof(OrientationText));
+        if (state != WorkflowState.Review)
+        {
+            PendingMarker = null;
+        }
+        OnPropertyChanged(nameof(MarkerVisuals));
+        OnPropertyChanged(nameof(MarkerHintText));
         OnPropertyChanged(nameof(PendingCount));
         OnPropertyChanged(nameof(PendingText));
         AutoWindowCommand.NotifyCanExecuteChanged();
+        FitViewCommand.NotifyCanExecuteChanged();
+        RotateLeftCommand.NotifyCanExecuteChanged();
+        RotateRightCommand.NotifyCanExecuteChanged();
+        FlipHorizontalCommand.NotifyCanExecuteChanged();
+        FlipVerticalCommand.NotifyCanExecuteChanged();
+        PlaceLeftMarkerCommand.NotifyCanExecuteChanged();
+        PlaceRightMarkerCommand.NotifyCanExecuteChanged();
+        ClearMarkersCommand.NotifyCanExecuteChanged();
         SendCommand.NotifyCanExecuteChanged();
         NextStudyCommand.NotifyCanExecuteChanged();
         RetrySendCommand.NotifyCanExecuteChanged();

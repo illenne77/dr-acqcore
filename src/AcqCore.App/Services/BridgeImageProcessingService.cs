@@ -110,6 +110,18 @@ public sealed class BridgeImageProcessingService : IImageProcessingService, IDis
         }, cancellationToken);
     }
 
+    public MarkerShapeInfo GetMarkerShape(MarkerKind kind)
+    {
+        char letter = kind == MarkerKind.Left ? 'L' : 'R';
+        double[] flat = MarkerShape.Outline(letter);
+        var outline = new (double X, double Y)[flat.Length / 2];
+        for (int i = 0; i < outline.Length; i++)
+        {
+            outline[i] = (flat[2 * i], flat[2 * i + 1]);
+        }
+        return new MarkerShapeInfo(outline, MarkerShape.Aspect(letter), MarkerShape.StrokeRatio, MarkerShape.OutlineRatio);
+    }
+
     public void Dispose()
     {
         lock (_gate)
@@ -158,6 +170,38 @@ public sealed class BridgeImageProcessingService : IImageProcessingService, IDis
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
                 return image.ToAiInput(size, low, high, invert);
+            }
+        }
+
+        public IProcessedImage Reorient(ImageOrientation orientation)
+        {
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return new BridgeProcessedImage(image.Reorient(orientation.QuarterTurnsCw, orientation.FlipHorizontal), StageTimes);
+            }
+        }
+
+        public IProcessedImage WithMarkers(IReadOnlyList<ImageMarker> markers, ushort value)
+        {
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                ManagedImage copy = image.Clone();
+                try
+                {
+                    double height = MarkerRules.HeightFor(Width, Height);
+                    foreach (ImageMarker marker in markers)
+                    {
+                        copy.DrawMarker(marker.Letter, marker.X, marker.Y, height, value);
+                    }
+                    return new BridgeProcessedImage(copy, StageTimes);
+                }
+                catch
+                {
+                    copy.Dispose();
+                    throw;
+                }
             }
         }
 

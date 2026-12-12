@@ -115,6 +115,8 @@ public sealed class DicomService : IDicomService
             Inverted = window.Invert,
             BodyPart = request.Study.BodyPart,
             ViewPosition = request.Study.ViewPosition,
+            QuarterTurnsCw = request.Orientation.QuarterTurnsCw,
+            FlipHorizontal = request.Orientation.FlipHorizontal,
             Kilovolts = request.Kilovolts,
             MilliampereSeconds = request.MilliampereSeconds,
             ProcessingDescription = string.Join(", ", request.Image.StageTimes.Select(t => t.Name)),

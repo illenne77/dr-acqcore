@@ -24,6 +24,8 @@ public sealed class AcquisitionWorkflow
     private RawFrame? _darkFrame;
     private (double Kilovolts, double MilliampereSeconds) _lastTechnique;
     private ProcessingOptions _options = new();
+    private ImageOrientation _orientation; // 지금 영상에 겹쳐 적용된 회전·뒤집기. 새로 촬영하면 처음으로 돌아간다
+    private ImageMarker[] _markers = []; // 지금 영상 위의 좌우 표시(종류마다 하나). 바꿀 때는 새 배열로 갈아 끼운다
     private byte[]? _defectMap;
     private (int Width, int Height) _defectMapSize;
     private string _faultReason = "";
@@ -59,6 +61,9 @@ public sealed class AcquisitionWorkflow
     public string FaultReason { get { lock (_gate) { return _faultReason; } } }
     /// <summary>다음 처리에 쓸 단계 설정.</summary>
     public ProcessingOptions Options { get { lock (_gate) { return _options; } } }
+    public ImageOrientation Orientation { get { lock (_gate) { return _orientation; } } }
+    public IReadOnlyList<ImageMarker> Markers { get { lock (_gate) { return _markers; } } }
+    public MarkerShapeInfo GetMarkerShape(MarkerKind kind) => _processing.GetMarkerShape(kind);
     public CalibrationStatus Calibration => _processing.Calibration;
     /// <summary>보정 마법사가 만든 불량 화소 지도(0: 정상). 없으면 null.</summary>
     public (byte[] Map, int Width, int Height)? DefectMap
@@ -157,12 +162,18 @@ public sealed class AcquisitionWorkflow
 
             IProcessedImage processed = await _processing.ProcessAsync(raw, Options, cancellationToken).ConfigureAwait(false);
             IProcessedImage? previous;
+            ImageOrientation restoreOrientation;
+            ImageMarker[] restoreMarkers;
             lock (_gate)
             {
                 previous = _currentImage;
                 _currentImage = processed;
                 _lastRaw = raw;
                 _lastTechnique = (kilovolts, milliampereSeconds);
+                restoreOrientation = _orientation;
+                restoreMarkers = _markers;
+                _orientation = ImageOrientation.Identity;
+                _markers = [];
             }
             if (Machine.TryFire(WorkflowTrigger.ProcessingCompleted, DescribeStages(processed)))
             {
@@ -174,6 +185,8 @@ public sealed class AcquisitionWorkflow
                 lock (_gate)
                 {
                     _currentImage = previous;
+                    _orientation = restoreOrientation;
+                    _markers = restoreMarkers;
                 }
                 processed.Dispose();
             }
@@ -210,10 +223,12 @@ public sealed class AcquisitionWorkflow
         {
             RawFrame? raw;
             ProcessingOptions latest;
+            ImageOrientation orientation;
             lock (_gate)
             {
                 raw = _lastRaw;
                 latest = _options;
+                orientation = _orientation;
             }
             if (State != WorkflowState.Review || raw is null)
             {
@@ -223,6 +238,12 @@ public sealed class AcquisitionWorkflow
             try
             {
                 processed = await _processing.ProcessAsync(raw, latest, cancellationToken).ConfigureAwait(false);
+                if (!orientation.IsIdentity)
+                {
+                    // 다시 처리한 영상은 디텍터 방향이다. 보던 방향으로 다시 돌려놓는다.
+                    using IProcessedImage unturned = processed;
+                    processed = unturned.Reorient(orientation);
+                }
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
@@ -256,6 +277,99 @@ public sealed class AcquisitionWorkflow
     }
 
     /// <summary>
+    /// 검토 중인 영상을 돌리거나 뒤집는다. 화소를 실제로 옮기므로 저장하는 파일에도 그대로 들어간다.
+    /// 처리 단계를 다시 돌려도 이 방향은 남고, 새로 촬영하면 처음으로 돌아간다.
+    /// </summary>
+    public async Task ReorientAsync(ImageOrientation step, CancellationToken cancellationToken = default)
+    {
+        await _reprocessing.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            IProcessedImage? current;
+            lock (_gate)
+            {
+                current = _currentImage;
+            }
+            if (State != WorkflowState.Review || current is null || step.IsIdentity)
+            {
+                return;
+            }
+            IProcessedImage turned;
+            try
+            {
+                turned = await Task.Run(() => current.Reorient(step), cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                _log.Write("처리", $"방향을 바꾸지 못함: {e.Message}");
+                return;
+            }
+            IProcessedImage? previous;
+            ImageOrientation total = default;
+            lock (_gate)
+            {
+                if (Machine.State != WorkflowState.Review || !ReferenceEquals(_currentImage, current))
+                {
+                    previous = turned; // 그 사이 검토를 떠났거나 영상이 바뀌었다. 새로 만든 것을 버린다.
+                }
+                else
+                {
+                    previous = _currentImage;
+                    _currentImage = turned;
+                    _orientation = _orientation.Then(step);
+                    total = _orientation;
+                    // 표시는 몸의 같은 곳을 따라간다.
+                    _markers = _markers.Select(m => m.Reoriented(step, current.Width, current.Height)).ToArray();
+                }
+            }
+            previous?.Dispose();
+            if (!ReferenceEquals(previous, turned))
+            {
+                _log.Write("처리", $"방향: {total} ({turned.Width}×{turned.Height})");
+            }
+        }
+        finally
+        {
+            _reprocessing.Release();
+        }
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// 좌우 표시를 놓거나 옮긴다. 종류마다 하나만 두므로 같은 종류가 있으면 자리를 바꾼다.
+    /// 영상 밖 좌표는 가장자리로 당긴다. 검토 중이 아니면 아무 일도 하지 않고 false.
+    /// </summary>
+    public bool SetMarker(ImageMarker marker)
+    {
+        lock (_gate)
+        {
+            if (Machine.State != WorkflowState.Review || _currentImage is not { } image
+                || !double.IsFinite(marker.X) || !double.IsFinite(marker.Y))
+            {
+                return false;
+            }
+            marker = marker with { X = Math.Clamp(marker.X, 0, image.Width), Y = Math.Clamp(marker.Y, 0, image.Height) };
+            _markers = [.. _markers.Where(m => m.Kind != marker.Kind), marker];
+        }
+        Changed?.Invoke();
+        return true;
+    }
+
+    /// <summary>좌우 표시를 모두 지운다.</summary>
+    public void ClearMarkers()
+    {
+        lock (_gate)
+        {
+            if (_markers.Length == 0)
+            {
+                return;
+            }
+            _markers = [];
+        }
+        Changed?.Invoke();
+    }
+
+    /// <summary>
     /// 검토한 영상을 DX 파일로 저장하고 PACS로 보낸다. 전송 실패는 오류 상태가 아니다:
     /// 파일은 저장된 채 대기열에 남고 Done으로 간다. 파일을 쓰지 못하면 Review로 돌아온다.
     /// </summary>
@@ -264,20 +378,30 @@ public sealed class AcquisitionWorkflow
         StudyItem? study;
         IProcessedImage? image;
         (double Kilovolts, double MilliampereSeconds) technique;
+        ImageOrientation orientation;
+        ImageMarker[] markers;
         lock (_gate)
         {
             study = _currentStudy;
             image = _currentImage;
             technique = _lastTechnique;
+            orientation = _orientation;
+            markers = _markers;
         }
         if (study is null || image is null || !Machine.TryFire(WorkflowTrigger.Send))
         {
             return;
         }
         string path;
+        IProcessedImage? burned = null;
         try
         {
-            path = await _dicom.SaveAsync(new DxSaveRequest(study, image, window, technique.Kilovolts, technique.MilliampereSeconds))
+            if (markers.Length > 0)
+            {
+                // 표시는 화면에서 밝게 보이게 새긴다. 흑백 반전으로 저장하면 화소도 뒤집히므로 그 전 값은 0이다.
+                burned = image.WithMarkers(markers, window.Invert ? ushort.MinValue : ushort.MaxValue);
+            }
+            path = await _dicom.SaveAsync(new DxSaveRequest(study, burned ?? image, window, technique.Kilovolts, technique.MilliampereSeconds, orientation))
                 .ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException)
@@ -285,6 +409,14 @@ public sealed class AcquisitionWorkflow
             _log.Write("DICOM", $"저장 실패: {e.Message}");
             Machine.TryFire(WorkflowTrigger.SaveFailed, e.Message);
             return;
+        }
+        finally
+        {
+            burned?.Dispose();
+        }
+        if (markers.Length > 0)
+        {
+            _log.Write("DICOM", $"좌우 표시 {markers.Length}개를 화소에 새김: {string.Join(", ", markers.Select(m => m.Letter))}");
         }
         _log.Write("DICOM", $"DX 파일 저장: {path}");
 
@@ -619,6 +751,8 @@ public sealed class AcquisitionWorkflow
             _currentImage = null;
             _currentStudy = null;
             _lastRaw = null;
+            _orientation = ImageOrientation.Identity;
+            _markers = [];
         }
         image?.Dispose();
         Changed?.Invoke();

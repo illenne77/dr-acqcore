@@ -15,6 +15,7 @@ public partial class MainWindow : Window
     public MainWindow(ShellViewModel viewModel)
     {
         InitializeComponent();
+        AcqCore.Theme.DarkTitleBar.Apply(this);
         DataContext = viewModel;
 
         // 이벤트 기록은 새 줄이 생기면 맨 아래로 따라 내려간다.
