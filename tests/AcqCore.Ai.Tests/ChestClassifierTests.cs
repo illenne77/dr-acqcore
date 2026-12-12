@@ -84,6 +84,39 @@ public sealed class ChestClassifierTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Run_returns_a_seven_by_seven_activation_map_for_each_named_finding()
+    {
+        if (FindModel() is not { } path)
+        {
+            output.WriteLine("모델 파일이 없어 건너뜀 (tools/export-model.py)");
+            return;
+        }
+        using ChestClassifier classifier = ChestClassifier.Load(path);
+        if (!classifier.HasCam)
+        {
+            output.WriteLine("예전 모델 파일이라 활성 지도 출력이 없음. tools/export-model.py로 다시 만들면 확인한다.");
+            return;
+        }
+        var input = new float[224 * 224];
+        for (int i = 0; i < input.Length; i++)
+        {
+            input[i] = (i % 224 - 112) * 8f; // 왼쪽이 어둡고 오른쪽이 밝은 영상
+        }
+
+        AiResult result = classifier.Run(input);
+
+        Assert.Equal(result.Findings.Select(f => f.Label).Order(), result.Cams.Keys.Order());
+        Assert.All(result.Cams.Values, cam =>
+        {
+            Assert.Equal((7, 7, 49), (cam.Width, cam.Height, cam.Values.Length));
+            Assert.All(cam.Values, v => Assert.True(float.IsFinite(v)));
+        });
+        // 지도는 소견마다 다르다(같은 배열을 나눠 쓰지 않는다).
+        Assert.NotEqual(result.Cams["Cardiomegaly"].Values, result.Cams["Mass"].Values);
+        Assert.NotSame(result.Cams["Cardiomegaly"].Values, result.Cams["Mass"].Values);
+    }
+
+    [Fact]
     public void Run_rejects_an_input_of_the_wrong_length()
     {
         if (FindModel() is not { } path)

@@ -16,6 +16,8 @@ public sealed class AiReferenceTests(ITestOutputHelper output)
 {
     // PyTorch 쪽 전처리는 Python의 OpenCV, 이쪽은 엔진의 OpenCV라 줄이기 결과가 조금 다를 수 있다.
     private const float Tolerance = 0.001f;
+    // 활성 지도는 점수로 눌리기 전의 값이다. 값 범위(약 2.7)의 0.1% 안쪽으로 둔다. 이 PC에서 잰 차는 0.00001이었다.
+    private const float CamTolerance = 0.002f;
 
     private static string? FindUp(params string[] parts)
     {
@@ -65,6 +67,27 @@ public sealed class AiReferenceTests(ITestOutputHelper output)
             Assert.True(difference <= Tolerance, $"{finding.Label}: {finding.Score} vs {expected[finding.Label]}");
         }
         output.WriteLine($"가장 큰 차 {worst:0.000000} (허용 {Tolerance}), 추론 {result.InferenceMilliseconds:0.0} ms");
+
+        // M6: 활성 지도도 PyTorch로 계산한 값과 견준다. 기준은 점수가 가장 높은 소견의 지도 하나다.
+        if (!classifier.HasCam)
+        {
+            output.WriteLine("예전 모델 파일이라 활성 지도 출력이 없음. tools/export-model.py로 다시 만들면 확인한다.");
+            return;
+        }
+        JsonElement camReference = json.RootElement.GetProperty("cam");
+        string camLabel = camReference.GetProperty("referenceLabel").GetString()!;
+        float[] expectedMap = camReference.GetProperty("pytorchMap").EnumerateArray().Select(v => v.GetSingle()).ToArray();
+        AiCam cam = result.Cams[camLabel];
+        Assert.Equal(expectedMap.Length, cam.Values.Length);
+        float worstCam = 0;
+        for (int k = 0; k < expectedMap.Length; k++)
+        {
+            worstCam = Math.Max(worstCam, Math.Abs(cam.Values[k] - expectedMap[k]));
+        }
+        float range = expectedMap.Max() - expectedMap.Min();
+        output.WriteLine($"활성 지도 {camLabel}: 가장 큰 차 {worstCam:0.00000} (허용 {CamTolerance}), 값 범위 {expectedMap.Min():0.000}~{expectedMap.Max():0.000}");
+        Assert.True(worstCam <= CamTolerance, $"{camLabel} 활성 지도: 차 {worstCam}");
+        Assert.True(range > 100 * CamTolerance); // 허용 오차가 지도의 값 범위에 견줘 충분히 작다
     }
 
     [Fact]
