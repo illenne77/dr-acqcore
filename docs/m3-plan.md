@@ -33,9 +33,9 @@ Claude 몫(시험으로 확인):
 
 - [x] `dciodvfy`(dicom3tools)로 만든 DX 파일 오류 0. 사용자 허락으로 Claude가 실행(2026-12-12)
 - [x] Orthanc(Docker)에서 워크리스트 조회와 전송 성공. 사용자 허락으로 Claude가 실행(2026-12-12)
-- [ ] dicom-viewcore로 만든 파일이 열림
-- [ ] 화면 확인(검토, 보정, 로그)
-- [ ] 푸시 뒤 CI 통과
+- [x] dicom-viewcore로 만든 파일이 열림
+- [x] 화면 확인(검토, 보정, 로그)
+- [x] 푸시 뒤 CI 통과
 
 ## M2에서 넘어온 결정
 
