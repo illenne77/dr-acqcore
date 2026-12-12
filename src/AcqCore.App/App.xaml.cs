@@ -43,6 +43,9 @@ public partial class App : Application
         // DICOM 상대는 실행 파일 옆의 acqcore.json으로 바꾼다. 없으면 시뮬레이터의 가상 PACS를 쓴다.
         services.AddSingleton(DicomSettings.LoadOrDefault(Path.Combine(AppContext.BaseDirectory, "acqcore.json")));
         services.AddSingleton<IDicomService, DicomService>();
+        // AI 모델 파일은 저장소에 없다. 없으면 미리보기만 꺼지고 나머지는 그대로 돈다.
+        services.AddSingleton(AiSettings.Locate(AppContext.BaseDirectory));
+        services.AddSingleton<IAiPreviewService, OnnxAiPreviewService>();
         services.AddSingleton<IDetectorService>(provider => new DetectorClient(
             () => new TcpTransport(DeviceHost, DetectorControlPort),
             () => new TcpTransport(DeviceHost, DetectorImagePort),
@@ -58,6 +61,7 @@ public partial class App : Application
             provider.GetRequiredService<AcquisitionWorkflow>(),
             Path.Combine(AppContext.BaseDirectory, "data", "calibration.bin")));
         services.AddSingleton<EventLogViewModel>();
+        services.AddSingleton<AiPreviewViewModel>();
         services.AddSingleton<ShellViewModel>();
         services.AddSingleton<MainWindow>();
         return services.BuildServiceProvider();

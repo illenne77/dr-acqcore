@@ -32,6 +32,11 @@ public interface IProcessedImage : IDisposable
     ushort[] CopyPixels();
 
     /// <summary>
+    /// AI 모델 입력을 만든다: 가운데 정사각형 → [low, high]를 [-1024, 1024]로 → size × size(행 순서).
+    /// 아무 스레드에서나 불러도 된다. 이미 Dispose됐으면 ObjectDisposedException.
+    /// </summary>
+    float[] ToAiInput(int size, double low, double high, bool invert);
+    /// <summary>
     /// W/L을 적용한 8비트(Gray8) 영상을 buffer에 바로 쓴다. 아무 스레드에서나 불러도 된다.
     /// 이미 Dispose됐으면 아무것도 쓰지 않고 false를 돌려준다.
     /// </summary>

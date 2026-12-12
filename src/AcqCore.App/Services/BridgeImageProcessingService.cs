@@ -152,6 +152,15 @@ public sealed class BridgeImageProcessingService : IImageProcessingService, IDis
             }
         }
 
+        public float[] ToAiInput(int size, double low, double high, bool invert)
+        {
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return image.ToAiInput(size, low, high, invert);
+            }
+        }
+
         public bool RenderTo(IntPtr buffer, int stride, WindowSetting window)
         {
             lock (_gate)

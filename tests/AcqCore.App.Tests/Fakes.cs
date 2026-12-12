@@ -142,6 +142,11 @@ internal sealed class FakeProcessedImage(int width, int height, ProcessingOption
         options == ProcessingOptions.None ? [] : [new("denoise", 12), new("enhance", 5)];
     public WindowSetting AutoWindow() => new(2000, 4000);
     public ushort[] CopyPixels() => Enumerable.Repeat((ushort)1000, Width * Height).ToArray();
+    public float[] ToAiInput(int size, double low, double high, bool invert)
+    {
+        ObjectDisposedException.ThrowIf(IsDisposed, this);
+        return new float[size * size];
+    }
     public bool RenderTo(IntPtr buffer, int stride, WindowSetting window) => !IsDisposed;
     public void Dispose() => IsDisposed = true;
 }
@@ -264,6 +269,7 @@ internal sealed class Rig
     public FakeGenerator Generator { get; } = new();
     public FakeProcessing Processing { get; } = new();
     public FakeDicom Dicom { get; } = new();
+    public FakeAi Ai { get; } = new();
     public EventLog Log { get; } = new();
     public DeviceSettings Settings { get; }
     public AcquisitionWorkflow Workflow { get; }
@@ -282,5 +288,32 @@ internal sealed class Rig
         await ToReadyAsync();
         await Workflow.ExposeAsync(100, 5);
         Assert.Equal(WorkflowState.Review, Workflow.State);
+    }
+}
+
+/// <summary>AI 미리보기 대역. 정해 둔 점수를 돌려주거나 실패한다.</summary>
+internal sealed class FakeAi : IAiPreviewService
+{
+    public bool IsAvailable { get; set; } = true;
+    public string UnavailableReason => IsAvailable ? "" : "모델 파일이 없습니다.";
+    public Exception? Error { get; set; }
+    /// <summary>끝나기 전에 기다릴 관문. 늦은 추론을 흉내 낸다.</summary>
+    public TaskCompletionSource? Gate { get; set; }
+    public int Calls { get; private set; }
+
+    public async Task<AcqCore.Ai.AiResult> AnalyzeAsync(IProcessedImage image, CancellationToken cancellationToken)
+    {
+        Calls++;
+        if (Gate is not null)
+        {
+            await Gate.Task.WaitAsync(cancellationToken);
+        }
+        if (Error is not null)
+        {
+            throw Error;
+        }
+        image.ToAiInput(4, 0, 1, true); // 버려진 영상이면 여기서 ObjectDisposedException
+        return new AcqCore.Ai.AiResult("TEST MODEL", "CPU",
+            [new("Cardiomegaly", 0.41f), new("Infiltration", 0.57f), new("Mass", 0.17f)], 12.3);
     }
 }

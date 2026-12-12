@@ -518,8 +518,9 @@ public sealed class ShellViewModel : ObservableObject
 
     public ShellViewModel(AcquisitionWorkflow workflow, IEventLog log, IUiDispatcher dispatcher,
         WorklistViewModel worklist, AcquisitionViewModel acquisition, ReviewViewModel review,
-        CalibrationViewModel calibration, EventLogViewModel eventLog)
+        CalibrationViewModel calibration, EventLogViewModel eventLog, AiPreviewViewModel aiPreview)
     {
+        AiPreview = aiPreview;
         _workflow = workflow;
         _dispatcher = dispatcher;
         Worklist = worklist;
@@ -550,6 +551,7 @@ public sealed class ShellViewModel : ObservableObject
     public ReviewViewModel Review { get; }
     public CalibrationViewModel Calibration { get; }
     public EventLogViewModel EventLog { get; }
+    public AiPreviewViewModel AiPreview { get; }
     public ObservableCollection<string> LogLines { get; } = [];
 
     public WorkflowState State => _workflow.State;
@@ -602,5 +604,6 @@ public sealed class ShellViewModel : ObservableObject
         Acquisition.Refresh();
         Review.Refresh();
         Calibration.Refresh();
+        AiPreview.Refresh();
     }
 }

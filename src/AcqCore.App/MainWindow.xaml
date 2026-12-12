@@ -62,7 +62,12 @@
                     </Grid.ColumnDefinitions>
 
                     <!-- 워크리스트 -->
-                    <DockPanel Grid.Column="0" DataContext="{Binding Worklist}" Margin="0,0,12,0">
+                    <Grid Grid.Column="0" Margin="0,0,12,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" MinHeight="140" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <DockPanel Grid.Row="0" DataContext="{Binding Worklist}">
                         <TextBlock DockPanel.Dock="Top" Style="{StaticResource SectionTitle}">
                             <Run Text="워크리스트 (" /><Run Text="{Binding SourceText, Mode=OneWay}" /><Run Text=")" />
                         </TextBlock>
@@ -97,6 +102,40 @@
                             </ListBox.ItemTemplate>
                         </ListBox>
                     </DockPanel>
+                    <!-- AI 미리보기: 참고용. 촬영과 전송을 막지 않는다. 스크롤 없이 보이게 워크리스트 아래에 둔다. -->
+                    <Border Grid.Row="1" DataContext="{Binding AiPreview}" Margin="0,12,0,0" Padding="8"
+                            BorderBrush="#FFCBD2D9" BorderThickness="1" CornerRadius="4"
+                            AutomationProperties.Name="AI 미리보기">
+                        <StackPanel>
+                            <TextBlock Text="AI 미리보기" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="{Binding Disclaimer}" Foreground="#FFB45309" FontWeight="SemiBold"
+                                       TextWrapping="Wrap" AutomationProperties.AutomationId="AiDisclaimer" />
+                            <TextBlock Text="{Binding ModelText}" Foreground="#FF52606D" FontSize="11"
+                                       TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.AutomationId="AiModel" />
+                            <ItemsControl ItemsSource="{Binding Findings}" Margin="0,6,0,0">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="112" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="34" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="{Binding Label}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                                            <ProgressBar Grid.Column="1" Minimum="0" Maximum="100" Value="{Binding Percent, Mode=OneWay}"
+                                                         Height="8" VerticalAlignment="Center" Foreground="#FF627D98" />
+                                            <TextBlock Grid.Column="2" Text="{Binding ScoreText}" FontSize="11" TextAlignment="Right" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Text="점수 0.50이 모델의 기준점입니다." Foreground="#FF52606D" FontSize="11"
+                                       TextWrapping="Wrap" Margin="0,4,0,0" />
+                            <TextBlock Text="{Binding StatusText}" Foreground="#FF52606D" FontSize="11"
+                                       TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.AutomationId="AiStatus" />
+                        </StackPanel>
+                    </Border>
+                    </Grid>
 
                     <!-- 처리된 영상 -->
                     <Border Grid.Column="1" Background="Black" DataContext="{Binding Review}">

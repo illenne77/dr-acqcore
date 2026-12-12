@@ -22,7 +22,8 @@ public class ViewModelTests
         var review = new ReviewViewModel(rig.Workflow);
         var calibration = new CalibrationViewModel(rig.Workflow, Path.Combine(Path.GetTempPath(), "acqcore-none", "calibration.bin"));
         var eventLog = new EventLogViewModel(rig.Log, dispatcher);
-        return new ShellViewModel(rig.Workflow, rig.Log, dispatcher, worklist, acquisition, review, calibration, eventLog);
+        var aiPreview = new AiPreviewViewModel(rig.Workflow, rig.Ai, rig.Log, dispatcher);
+        return new ShellViewModel(rig.Workflow, rig.Log, dispatcher, worklist, acquisition, review, calibration, eventLog, aiPreview);
     }
 
     [Fact]
