@@ -36,7 +36,14 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="calibration_tests.cpp" />
+    <ClCompile Include="display_tests.cpp" />
+    <ClCompile Include="image_buffer_tests.cpp" />
+    <ClCompile Include="pipeline_tests.cpp" />
     <ClCompile Include="version_tests.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="test_support.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\AcqEngine\AcqEngine.vcxproj">

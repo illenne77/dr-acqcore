@@ -39,9 +39,18 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="include\acq\calibration.h" />
+    <ClInclude Include="include\acq\display.h" />
+    <ClInclude Include="include\acq\error.h" />
+    <ClInclude Include="include\acq\image_buffer.h" />
+    <ClInclude Include="include\acq\pipeline.h" />
     <ClInclude Include="include\acq\version.h" />
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="src\calibration.cpp" />
+    <ClCompile Include="src\display.cpp" />
+    <ClCompile Include="src\image_buffer.cpp" />
+    <ClCompile Include="src\pipeline.cpp" />
     <ClCompile Include="src\version.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
