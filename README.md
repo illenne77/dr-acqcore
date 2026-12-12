@@ -1,6 +1,7 @@
 # dr-acqcore
 
 촬영부터 DICOM 전송까지, X-ray 장비 소프트웨어의 핵심 흐름을 한 저장소로 보여 주는 데모
+
 앱 표시 이름 **AcqCore Studio**
 
 > **진단용이 아닙니다.** 포트폴리오·교육용 데모이며 임상에 사용 불가능
@@ -23,10 +24,10 @@
 검토 도구와 AI 히트맵까지 구현됨.
 
 - **촬영**: 워크리스트에서 검사를 받아 촬영하고, 엔진이 보정과 영상 처리를 진행.
-- **검토**: Wheel Zoom, Pan, 우클릭 W/L 조절. 90도 회전, Flip, Mirror, L/R Marker, 처리 단계 ON/OFF.
+- **검토**: Wheel Zoom, Pan, 오른쪽 버튼 드래그로 W/L 조절. 90도 회전, Flip, Mirror, L/R Marker, 처리 단계 ON/OFF.
 - **저장과 전송**: DX 파일로 저장해 PACS로 전송. 회전, Flip, Mirror, Marker는 저장 파일의 Pixel Data에 적용됨.
 - **AI 미리보기**: 공개 흉부 분류 모델의 점수와, 히트맵·윤곽선이 "참고용"으로 보임. 화면에만 보이고 저장 파일에는 미적용. 모델 파일이 없으면 보이지 않음.
-- **보정과 로그**: 보정 마법사로 다크·플랫·불량 픽셀 맵를 얻고, 로그 화면에서 전이 기록을 볼 수 있음.
+- **보정과 로그**: 보정 마법사로 다크·플랫·불량 픽셀 맵을 얻고, 로그 화면에서 전이 기록을 볼 수 있음.
 
 판독용 도구(측정, 주석, 다중 레이아웃)는 구현하지 않음.
 
@@ -73,7 +74,7 @@ docker compose -f tools\orthanc\docker-compose.yml up -d
 
 ### AI 미리보기 모델
 
-모델 파일은 저장소에 없음. Python 3으로 한 번 생성해야함. 공개 영상(`tools\Get-TestData.ps1`)이 먼저 존재해야함. 가중치(약 27 MB)는 스크립트가 TorchXRayVision의 GitHub 릴리스에서 받아야함.
+모델 파일은 저장소에 없음. Python 3으로 한 번 생성해야함. 공개 영상(`tools\Get-TestData.ps1`)이 먼저 존재해야함. 가중치(약 27 MB)는 스크립트가 TorchXRayVision의 GitHub 릴리스에서 받음.
 
 ```powershell
 python -m venv .venv
@@ -164,7 +165,7 @@ Get-ChildItem tests -Filter *.csproj -Recurse | ForEach-Object { dotnet test $_.
 이 저장소의 소스는 MIT 라이선스(`LICENSE`).
 
 영상과 모델은 저장소에 넣지 않고, 받는 스크립트와 체크섬만 존재. 시연 GIF(`docs/media/demo.gif`)에는 아래 흉부 영상을 처리한 화면이 들어 있음.
-- 시험 영상(1장): NIH ChestX-ray14의 `00000661_000.png`, NIH Clinical Center 제공(<https://nihcc.app.box.com/v/ChestXray-NIHCC>). 이용에 제한이 없고, 다운로드 사이트 링크·NIH Clinical Center 표기·아래 CVPR 2017 논문 인용을 요구함(같은 사이트의 `FAQ_CHESTXRAY.pdf` Q04, 2026-12-13 확인). 심장비대(Cardiomegaly) 영상이고 같은 사이트의 `BBox_List_2017.csv`에 위치 상자가 있음. `tools\Get-TestData.ps1`이 2 GB 묶음을 흘려 읽어 이 한 장만 남기고 DICOM 파일로 감싼다(8비트 PNG, 1024×1024). 시뮬레이터가 이 영상을 원시 영상의 바탕으로 쓴다(잡음, 게인 얼룩, 불량 화소를 더함). 이 영상이 아래 모델의 학습에 쓰였는지는 확인하지 못함(NIH의 `test_list.txt`에는 들어 있음).
+- 시험 영상(1장): NIH ChestX-ray14의 `00000661_000.png`, NIH Clinical Center 제공(<https://nihcc.app.box.com/v/ChestXray-NIHCC>). 이용에 제한이 없고, 다운로드 사이트 링크·NIH Clinical Center 표기·아래 CVPR 2017 논문 인용을 요구함(같은 사이트의 `FAQ_CHESTXRAY.pdf` Q04, 2026-12-13 확인). 심장비대(Cardiomegaly) 영상이고 같은 사이트의 `BBox_List_2017.csv`에 위치 상자가 있음. `tools\Get-TestData.ps1`이 2 GB 묶음을 흘려 읽어 이 한 장만 남기고 DICOM 파일로 감쌈(8비트 PNG, 1024×1024). 시뮬레이터가 이 영상을 원시 영상의 바탕으로 씀(잡음, 게인 얼룩, 불량 화소를 더함). 이 영상이 아래 모델의 학습에 쓰였는지는 확인하지 못함(NIH의 `test_list.txt`에는 들어 있음).
 - 흉부 분류 모델: TorchXRayVision DenseNet121, 가중치 `densenet121-res224-nih`. 코드는 Apache-2.0. 가중치의 이용 조건은 원문을 확인하지 못함(`docs/decisions/ADR-0002-ai-model-weights.md`). Cohen JP et al., "TorchXRayVision: A library of chest X-ray datasets and models", MIDL 2022, [arXiv:2111.00595](https://arxiv.org/abs/2111.00595).
 - 가중치의 학습 데이터: NIH ChestX-ray14, NIH Clinical Center 제공(<https://nihcc.app.box.com/v/ChestXray-NIHCC>). Wang X et al., "ChestX-ray8: Hospital-scale Chest X-ray Database and Benchmarks on Weakly-Supervised Classification and Localization of Common Thorax Diseases", CVPR 2017, doi:[10.1109/CVPR.2017.369](https://doi.org/10.1109/CVPR.2017.369).
 - 히트맵 계산 방법: Zhou B et al., "Learning Deep Features for Discriminative Localization", CVPR 2016, [arXiv:1512.04150](https://arxiv.org/abs/1512.04150).
