@@ -6,9 +6,20 @@
 > **진단용이 아닙니다.** 포트폴리오·교육용 데모이며 임상에 쓸 수 없습니다.
 > 실제 장비에는 연결되지 않고 가상 시뮬레이터로만 동작합니다. 의료기기 허가나 인증이 없습니다.
 
-## 지금 상태
+![시연: 장비 연결부터 촬영, 검토, AI 미리보기, PACS 전송, 로그까지](docs/media/demo.gif)
 
-M4(AI 미리보기)까지 만들었습니다. 워크리스트에서 검사를 받아 촬영하고, 검토 화면에서 창(W/L)과 처리 단계를 바꿔 본 뒤 DX 파일로 저장해 PACS로 보냅니다. 보정 마법사로 다크·플랫·불량 화소 지도를 얻고, 로그 화면에서 전이 기록을 봅니다. 촬영한 영상에는 공개 흉부 분류 모델의 점수가 "참고용 미리보기"로 붙습니다. 모델 파일이 없으면 미리보기만 꺼집니다.
+화면 속 흉부 영상은 The Cancer Imaging Archive의 COVID-19-AR 컬렉션(CC BY 4.0)에서 온 것이고, 시뮬레이터가 잡음과 얼룩을 더한 뒤 엔진이 처리한 모습입니다. 출처는 아래 "출처와 라이선스"에 있습니다.
+
+## 만든 이유
+
+- X-ray 장비 소프트웨어에서 되풀이되는 구조(장비 통신, 보정과 영상처리, 검토, DICOM 전송)를 회사 자산 없이 처음부터 다시 정리했습니다.
+- C++ 영상처리 엔진을 C++/CLI로 감싸 WPF 화면에서 쓰는 구조를 보여 줍니다. 네이티브 메모리의 소유, 예외 변환, 스레드 규칙을 브리지 한 곳에 모았습니다.
+- 실제 장비 없이 돌아가도록 가상 디텍터·제너레이터·PACS를 함께 넣었습니다.
+
+하지 않는 것: 실제 장비 드라이버, 인허가 대응, 판독 뷰어 기능, MPPS·Storage Commitment, 한 검사에서 여러 장을 찍는 흐름.
+
+## 지금 상태
+M5(문서와 공개 준비)까지 만들었습니다. 워크리스트에서 검사를 받아 촬영하고, 검토 화면에서 창(W/L)과 처리 단계를 바꿔 본 뒤 DX 파일로 저장해 PACS로 보냅니다. 보정 마법사로 다크·플랫·불량 화소 지도를 얻고, 로그 화면에서 전이 기록을 봅니다. 촬영한 영상에는 공개 흉부 분류 모델의 점수가 "참고용 미리보기"로 붙습니다. 모델 파일이 없으면 미리보기만 꺼집니다.
 
 - 장비 프로토콜: `docs/protocol.md`
 - DX 파일에 넣는 속성: `docs/dx-attributes.md`
@@ -75,6 +86,26 @@ python -m venv .venv
 
 ## 구조
 
+```mermaid
+flowchart TD
+    App["AcqCore.App<br/>WPF, MVVM, 워크플로우"]
+    Devices["AcqCore.Devices<br/>장비 프로토콜"]
+    Dicom["AcqCore.Dicom<br/>DX 저장, C-FIND, C-STORE"]
+    Ai["AcqCore.Ai<br/>ONNX Runtime 추론"]
+    Bridge["AcqBridge<br/>C++/CLI"]
+    Engine["AcqEngine<br/>C++20, OpenCV"]
+    Sim["AcqCore.Simulators<br/>가상 디텍터·제너레이터·PACS"]
+
+    App --> Devices
+    App --> Dicom
+    App --> Ai
+    App --> Bridge
+    Bridge --> Engine
+    Devices -. TCP .-> Sim
+    Dicom -. DICOM .-> Sim
+```
+
+엔진은 .NET을 모르고 앱은 네이티브 타입을 모릅니다. 둘이 만나는 곳은 C++/CLI 브리지 하나입니다. 실선은 호출 방향, 점선은 네트워크 연결입니다. 메모리·스레드·예외 규칙은 `docs/architecture.md`에 있습니다.
 | 프로젝트 | 언어 | 역할 |
 | --- | --- | --- |
 | `AcqEngine` | C++20 (정적 라이브러리) | 보정·영상처리 엔진. .NET을 모름 |
@@ -83,7 +114,7 @@ python -m venv .venv
 | `AcqCore.Ai` | C# | ONNX 추론(ONNX Runtime, CPU) |
 | `AcqCore.Dicom` | C# | DICOM 저장·전송 |
 | `AcqCore.App` | C# WPF | MVVM 앱 |
-| `AcqCore.Simulators` | C# WPF | 가상 디텍터·제너레이터 |
+| `AcqCore.Simulators` | C# WPF | 가상 디텍터·제너레이터·PACS |
 
 ## 빌드
 
@@ -107,17 +138,24 @@ Get-ChildItem tests -Filter *.csproj -Recurse | ForEach-Object { dotnet test $_.
 
 ## 문서
 
-- `docs/decisions/`: 주요 결정 기록(ADR)
-- `docs/mN-plan.md`, `docs/mN-report.md`: 마일스톤별 계획과 완료 보고
+- `docs/architecture.md`: 계층과 경계, 메모리·스레드·예외 규칙
+- `docs/decisions/`: 주요 결정 기록(ADR). 빌드 도구, AI 모델, 보정 알고리즘 출처, C++/CLI 브리지, 전처리와 추론의 경계, 공개 범위
+- `docs/traceability.md`: 요구사항 → 설계 → 시험 추적표와 위험 목록(작성 방식 견본)- `docs/mN-plan.md`, `docs/mN-report.md`: 마일스톤별 계획과 완료 보고
 - `docs/open-questions.md`: 아직 정하지 못한 것
+
+## 공개 범위
+
+소스와 문서, 시연 GIF만 공개합니다. 실행 파일은 배포하지 않습니다(`docs/decisions/ADR-0006-release-scope.md`). 직접 빌드해서 돌려 볼 수 있지만, 진단이나 임상에 쓸 수 없고 실제 장비에는 연결되지 않습니다.
 
 ## 출처와 라이선스
 
-영상과 모델은 저장소에 넣지 않고, 받는 스크립트와 체크섬만 둡니다.
+이 저장소의 소스는 MIT 라이선스입니다(`LICENSE`).
 
+영상과 모델은 저장소에 넣지 않고, 받는 스크립트와 체크섬만 둡니다. 시연 GIF(`docs/media/demo.gif`)에는 아래 흉부 영상을 처리한 화면이 들어 있습니다.
 - 흉부 영상(CR 1장): The Cancer Imaging Archive의 COVID-19-AR 컬렉션, CC BY 4.0. Desai S, Baghal A, Wongsurawat T, et al. (2020). DOI: [10.7937/tcia.2020.py71-5978](https://doi.org/10.7937/tcia.2020.py71-5978). 인용 문구 전체는 DOI 쪽의 안내를 따릅니다. 시뮬레이터가 이 영상을 원시 영상의 바탕으로 씁니다(잡음, 게인 얼룩, 불량 화소를 더함).
 - 흉부 분류 모델: TorchXRayVision DenseNet121, 가중치 `densenet121-res224-nih`. 코드는 Apache-2.0입니다. 가중치와 학습 데이터의 이용 조건은 원문을 확인하지 못했습니다(`docs/decisions/ADR-0002-ai-model-weights.md`). Cohen JP et al., "TorchXRayVision: A library of chest X-ray datasets and models", MIDL 2022, [arXiv:2111.00595](https://arxiv.org/abs/2111.00595).
 - 그 가중치의 학습 데이터: NIH ChestX-ray14, NIH Clinical Center 제공(<https://nihcc.app.box.com/v/ChestXray-NIHCC>). Wang X et al., "ChestX-ray8: Hospital-scale Chest X-ray Database and Benchmarks on Weakly-Supervised Classification and Localization of Common Thorax Diseases", CVPR 2017, doi:[10.1109/CVPR.2017.369](https://doi.org/10.1109/CVPR.2017.369).
 - ONNX Runtime 1.32.0 (MIT): NuGet으로 받습니다.
 - fo-dicom 5.2.6 (MS-PL): NuGet으로 받습니다.
+- CommunityToolkit.Mvvm 8.4.2 (MIT), Microsoft.Extensions.DependencyInjection 10.0.16 (MIT): NuGet으로 받습니다.
 - OpenCV (Apache-2.0), GoogleTest (BSD-3-Clause): vcpkg로 받습니다.
