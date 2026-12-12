@@ -1,0 +1,56 @@
+<Project>
+  <!-- 모든 C++ 프로젝트(vcxproj)가 Microsoft.Cpp.props 뒤에 가져오는 공통 설정 -->
+  <PropertyGroup>
+    <AcqRepoRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)..'))</AcqRepoRoot>
+    <OutDir>$(AcqRepoRoot)artifacts\bin\$(MSBuildProjectName)\$(Configuration)\</OutDir>
+    <IntDir>$(AcqRepoRoot)artifacts\obj\$(MSBuildProjectName)\$(Configuration)\</IntDir>
+  </PropertyGroup>
+
+  <!-- vcpkg 위치: VCPKG_ROOT → GitHub 러너의 VCPKG_INSTALLATION_ROOT → Visual Studio 내장 vcpkg 순서 -->
+  <PropertyGroup>
+    <AcqVcpkgRoot Condition="'$(AcqVcpkgRoot)' == '' and '$(VCPKG_ROOT)' != ''">$(VCPKG_ROOT)</AcqVcpkgRoot>
+    <AcqVcpkgRoot Condition="'$(AcqVcpkgRoot)' == '' and '$(VCPKG_INSTALLATION_ROOT)' != ''">$(VCPKG_INSTALLATION_ROOT)</AcqVcpkgRoot>
+    <AcqVcpkgRoot Condition="'$(AcqVcpkgRoot)' == ''">$(VsInstallRoot)\VC\vcpkg</AcqVcpkgRoot>
+  </PropertyGroup>
+
+  <!-- vcpkg 매니페스트 모드. /clr 브리지가 링크하므로 CRT는 /MD(static-md 트리플릿) -->
+  <PropertyGroup Label="Vcpkg">
+    <VcpkgEnabled>true</VcpkgEnabled>
+    <VcpkgEnableManifest>true</VcpkgEnableManifest>
+    <VcpkgTriplet>x64-windows-static-md</VcpkgTriplet>
+    <VcpkgManifestRoot>$(AcqRepoRoot)</VcpkgManifestRoot>
+    <VcpkgInstalledDir>$(AcqRepoRoot)vcpkg_installed\</VcpkgInstalledDir>
+    <!-- 설치는 AcqEngine 한 곳에서만 돌린다. 나머지는 설치된 것을 쓴다. -->
+    <VcpkgManifestInstall Condition="'$(VcpkgManifestInstall)' == ''">false</VcpkgManifestInstall>
+  </PropertyGroup>
+
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WarningLevel>Level4</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <!-- <...>로 포함한 헤더(OpenCV, GoogleTest, 표준 라이브러리)의 경고는 끈다 -->
+      <TreatAngleIncludeAsExternal>true</TreatAngleIncludeAsExternal>
+      <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
+      <!-- /clr 브리지와 링크할 때 편집하며 계속하기(/ZI) 정보가 무시된다는 경고를 피한다 -->
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalIncludeDirectories>$(AcqRepoRoot)src\AcqEngine\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
+  <ItemDefinitionGroup Condition="'$(Configuration)' == 'Debug'">
+    <ClCompile>
+      <PreprocessorDefinitions>_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)' == 'Release'">
+    <ClCompile>
+      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
+  <Import Project="$(AcqVcpkgRoot)\scripts\buildsystems\msbuild\vcpkg.props" />
+</Project>

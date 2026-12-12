@@ -1,0 +1,12 @@
+{
+  "name": "dr-acqcore",
+  "version-string": "0.1.0",
+  "builtin-baseline": "36aa8379e1e96109233eab8bf22024ca5588cfba",
+  "dependencies": [
+    {
+      "name": "opencv4",
+      "default-features": false
+    },
+    "gtest"
+  ]
+}

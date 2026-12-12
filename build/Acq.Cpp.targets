@@ -1,0 +1,4 @@
+<Project>
+  <!-- 모든 C++ 프로젝트(vcxproj)가 Microsoft.Cpp.targets 뒤에 가져온다 -->
+  <Import Project="$(AcqVcpkgRoot)\scripts\buildsystems\msbuild\vcpkg.targets" />
+</Project>

@@ -1,0 +1,23 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+  </Configurations>
+  <Folder Name="/src/">
+    <Project Path="src/AcqEngine/AcqEngine.vcxproj" />
+    <Project Path="src/AcqBridge/AcqBridge.vcxproj" />
+    <Project Path="src/AcqCore.Devices/AcqCore.Devices.csproj" />
+    <Project Path="src/AcqCore.Ai/AcqCore.Ai.csproj" />
+    <Project Path="src/AcqCore.Dicom/AcqCore.Dicom.csproj" />
+    <Project Path="src/AcqCore.App/AcqCore.App.csproj" />
+    <Project Path="src/AcqCore.Simulators/AcqCore.Simulators.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AcqEngine.Tests/AcqEngine.Tests.vcxproj" />
+    <Project Path="tests/AcqBridge.Tests/AcqBridge.Tests.csproj" />
+    <Project Path="tests/AcqCore.Devices.Tests/AcqCore.Devices.Tests.csproj" />
+    <Project Path="tests/AcqCore.Ai.Tests/AcqCore.Ai.Tests.csproj" />
+    <Project Path="tests/AcqCore.Dicom.Tests/AcqCore.Dicom.Tests.csproj" />
+    <Project Path="tests/AcqCore.App.Tests/AcqCore.App.Tests.csproj" />
+    <Project Path="tests/AcqCore.IntegrationTests/AcqCore.IntegrationTests.csproj" />
+  </Folder>
+</Solution>
