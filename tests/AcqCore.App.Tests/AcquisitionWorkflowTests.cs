@@ -146,7 +146,7 @@ public class AcquisitionWorkflowTests
     {
         var rig = new Rig();
         await rig.ToReadyAsync();
-        rig.Detector.ArmError = new DeviceException("디텍터", DeviceFaultKind.Timeout, "디텍터이(가) 명령에 응답하지 않습니다.");
+        rig.Detector.ArmError = new DeviceException("디텍터", DeviceFaultKind.Timeout, "디텍터: 명령 0x11에 응답하지 않습니다.");
 
         await rig.Workflow.ExposeAsync(100, 5);
 

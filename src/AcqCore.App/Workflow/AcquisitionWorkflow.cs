@@ -239,7 +239,7 @@ public sealed class AcquisitionWorkflow
         }
         if (awaited is null || !awaited.TrySetResult(frame))
         {
-            _log.Write("디텍터", $"기다리지 않던 영상 {frame.FrameNumber}을(를) 버림");
+            _log.Write("디텍터", $"기다리지 않던 영상 {frame.FrameNumber}번을 버림");
         }
     }
 

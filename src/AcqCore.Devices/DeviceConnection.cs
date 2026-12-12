@@ -114,7 +114,7 @@ public sealed class DeviceConnection(string name, Func<ITransport> transportFact
                 var completion = new TaskCompletionSource<Frame>(TaskCreationOptions.RunContinuationsAsynchronously);
                 lock (_gate)
                 {
-                    transport = _transport ?? throw new DeviceException(Name, DeviceFaultKind.Disconnected, $"{Name}이(가) 연결되어 있지 않습니다.");
+                    transport = _transport ?? throw new DeviceException(Name, DeviceFaultKind.Disconnected, $"{Name}: 연결되어 있지 않습니다.");
                     _pending = completion;
                     _pendingCode = MessageCodes.ResponseTo(code);
                 }
@@ -136,13 +136,13 @@ public sealed class DeviceConnection(string name, Func<ITransport> transportFact
                     var result = response.Payload.Length > 0 ? (ResultCode)response.Payload.Span[0] : ResultCode.Ok;
                     if (result != ResultCode.Ok)
                     {
-                        throw new DeviceException(Name, DeviceFaultKind.CommandRejected, $"{Name}이(가) 명령 0x{code:X2}를 거절했습니다: {result}");
+                        throw new DeviceException(Name, DeviceFaultKind.CommandRejected, $"{Name}: 명령 0x{code:X2}가 거절됐습니다: {result}");
                     }
                     return response.Payload.Length > 1 ? response.Payload[1..] : ReadOnlyMemory<byte>.Empty;
                 }
                 cancellationToken.ThrowIfCancellationRequested();
             }
-            throw new DeviceException(Name, DeviceFaultKind.Timeout, $"{Name}이(가) 명령 0x{code:X2}에 응답하지 않습니다.");
+            throw new DeviceException(Name, DeviceFaultKind.Timeout, $"{Name}: 명령 0x{code:X2}에 응답하지 않습니다.");
         }
         finally
         {
