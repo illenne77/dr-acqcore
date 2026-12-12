@@ -4,6 +4,5 @@
 
 | 질문 | 언제까지 | 어디에 |
 | --- | --- | --- |
-| AI 가중치 이용 조건과 쓸 모델 | M4 착수 전 | `decisions/ADR-0002-ai-model-weights.md` |
+| AI 가중치와 NIH 데이터의 이용 조건 원문 확인(모델은 정함) | M5 전 | `decisions/ADR-0002-ai-model-weights.md` |
 | 실행 파일을 공개 릴리스에 올릴지 | M5 전 | 설계서 10장 "공개 범위" |
-| DirectML용 NuGet 패키지 구성 | M4 착수 때 | 설계서 7장 |

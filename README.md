@@ -8,7 +8,7 @@
 
 ## 지금 상태
 
-M3(DICOM, 보정, 검토 화면)까지 만들었습니다. 워크리스트에서 검사를 받아 촬영하고, 검토 화면에서 창(W/L)과 처리 단계를 바꿔 본 뒤 DX 파일로 저장해 PACS로 보냅니다. 보정 마법사로 다크·플랫·불량 화소 지도를 얻고, 로그 화면에서 전이 기록을 봅니다. AI 미리보기는 아직 없습니다(M4).
+M4(AI 미리보기)까지 만들었습니다. 워크리스트에서 검사를 받아 촬영하고, 검토 화면에서 창(W/L)과 처리 단계를 바꿔 본 뒤 DX 파일로 저장해 PACS로 보냅니다. 보정 마법사로 다크·플랫·불량 화소 지도를 얻고, 로그 화면에서 전이 기록을 봅니다. 촬영한 영상에는 공개 흉부 분류 모델의 점수가 "참고용 미리보기"로 붙습니다. 모델 파일이 없으면 미리보기만 꺼집니다.
 
 - 장비 프로토콜: `docs/protocol.md`
 - DX 파일에 넣는 속성: `docs/dx-attributes.md`
@@ -50,6 +50,29 @@ docker compose -f tools\orthanc\docker-compose.yml up -d
 ```
 
 이 설정은 인증을 끈 데모용이고 포트를 이 PC(127.0.0.1)에만 엽니다.
+
+### AI 미리보기 모델
+
+모델 파일은 저장소에 없습니다. Python 3으로 한 번 만들어 둡니다. 공개 영상(`tools\Get-TestData.ps1`)이 먼저 있어야 합니다. 가중치(약 27 MB)는 스크립트가 TorchXRayVision의 GitHub 릴리스에서 받습니다.
+
+```powershell
+python -m venv .venv
+```
+
+```powershell
+.venv\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+```
+
+```powershell
+.venv\Scripts\python -m pip install torchxrayvision onnx onnxruntime onnxscript pydicom opencv-python-headless
+```
+
+```powershell
+.venv\Scripts\python tools\export-model.py
+```
+
+`testdata\downloaded\chest-nih.onnx`가 생기고, 앱이 이 파일을 찾아 씁니다. 점수는 참고용이고 진단이 아닙니다. 0.5가 모델의 기준점입니다. 내보낼 때 쓴 패키지 버전은 `tools/ai-reference.json`에 있습니다.
+
 ## 구조
 
 | 프로젝트 | 언어 | 역할 |
@@ -57,7 +80,7 @@ docker compose -f tools\orthanc\docker-compose.yml up -d
 | `AcqEngine` | C++20 (정적 라이브러리) | 보정·영상처리 엔진. .NET을 모름 |
 | `AcqBridge` | C++/CLI (.NET 10) | 네이티브와 관리 코드가 만나는 유일한 곳 |
 | `AcqCore.Devices` | C# | 장비 프로토콜 |
-| `AcqCore.Ai` | C# | ONNX 추론 |
+| `AcqCore.Ai` | C# | ONNX 추론(ONNX Runtime, CPU) |
 | `AcqCore.Dicom` | C# | DICOM 저장·전송 |
 | `AcqCore.App` | C# WPF | MVVM 앱 |
 | `AcqCore.Simulators` | C# WPF | 가상 디텍터·제너레이터 |
@@ -93,5 +116,8 @@ Get-ChildItem tests -Filter *.csproj -Recurse | ForEach-Object { dotnet test $_.
 영상과 모델은 저장소에 넣지 않고, 받는 스크립트와 체크섬만 둡니다.
 
 - 흉부 영상(CR 1장): The Cancer Imaging Archive의 COVID-19-AR 컬렉션, CC BY 4.0. Desai S, Baghal A, Wongsurawat T, et al. (2020). DOI: [10.7937/tcia.2020.py71-5978](https://doi.org/10.7937/tcia.2020.py71-5978). 인용 문구 전체는 DOI 쪽의 안내를 따릅니다. 시뮬레이터가 이 영상을 원시 영상의 바탕으로 씁니다(잡음, 게인 얼룩, 불량 화소를 더함).
+- 흉부 분류 모델: TorchXRayVision DenseNet121, 가중치 `densenet121-res224-nih`. 코드는 Apache-2.0입니다. 가중치와 학습 데이터의 이용 조건은 원문을 확인하지 못했습니다(`docs/decisions/ADR-0002-ai-model-weights.md`). Cohen JP et al., "TorchXRayVision: A library of chest X-ray datasets and models", MIDL 2022, [arXiv:2111.00595](https://arxiv.org/abs/2111.00595).
+- 그 가중치의 학습 데이터: NIH ChestX-ray14, NIH Clinical Center 제공(<https://nihcc.app.box.com/v/ChestXray-NIHCC>). Wang X et al., "ChestX-ray8: Hospital-scale Chest X-ray Database and Benchmarks on Weakly-Supervised Classification and Localization of Common Thorax Diseases", CVPR 2017, doi:[10.1109/CVPR.2017.369](https://doi.org/10.1109/CVPR.2017.369).
+- ONNX Runtime 1.32.0 (MIT): NuGet으로 받습니다.
 - fo-dicom 5.2.6 (MS-PL): NuGet으로 받습니다.
 - OpenCV (Apache-2.0), GoogleTest (BSD-3-Clause): vcpkg로 받습니다.
