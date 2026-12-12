@@ -18,21 +18,76 @@ public sealed class BridgeImageProcessingService : IImageProcessingService, IDis
         get { lock (_gate) { return !_disposed && _calibration.HasDark; } }
     }
 
-    public void SetDark(RawFrame? dark)
+    public CalibrationStatus Calibration
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _disposed
+                    ? new CalibrationStatus(false, false, false)
+                    : new CalibrationStatus(_calibration.HasDark, _calibration.HasFlat, _calibration.HasDefectMap);
+            }
+        }
+    }
+
+    public void SetDark(RawFrame dark)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            using ManagedImage image = ManagedImage.FromPixels(dark.Pixels, dark.Width, dark.Height);
+            _calibration.SetDark(image); // 복사해서 보관하므로 image는 바로 해제한다
+        }
+    }
+
+    public void SetFlat(RawFrame flat)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            using ManagedImage image = ManagedImage.FromPixels(flat.Pixels, flat.Width, flat.Height);
+            _calibration.SetFlat(image);
+        }
+    }
+
+    public void SetDefectMap(byte[] map, int width, int height)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _calibration.SetDefectMap(map, width, height);
+        }
+    }
+
+    public void ClearCalibration()
     {
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             _calibration.Clear();
-            if (dark is not null)
-            {
-                using ManagedImage image = ManagedImage.FromPixels(dark.Pixels, dark.Width, dark.Height);
-                _calibration.SetDark(image); // 복사해서 보관하므로 image는 바로 해제한다
-            }
         }
     }
 
-    public Task<IProcessedImage> ProcessAsync(RawFrame raw, CancellationToken cancellationToken = default)
+    public void SaveCalibration(string path)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _calibration.Save(path);
+        }
+    }
+
+    public void LoadCalibration(string path)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _calibration.Load(path);
+        }
+    }
+
+    public Task<IProcessedImage> ProcessAsync(RawFrame raw, ProcessingOptions options, CancellationToken cancellationToken = default)
     {
         // 엔진 호출은 작업 스레드에서 동기로 한다.
         return Task.Run<IProcessedImage>(() =>
@@ -41,11 +96,13 @@ public sealed class BridgeImageProcessingService : IImageProcessingService, IDis
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
                 using ManagedImage input = ManagedImage.FromPixels(raw.Pixels, raw.Width, raw.Height);
-                PipelineOptions options = _pipeline.Options;
-                // 보정 데이터가 없는 단계는 끈다(없으면 엔진이 오류를 낸다). 게인과 불량 화소는 M3의 보정 마법사에서 켠다.
-                options.OffsetEnabled = _calibration.HasDark;
-                options.GainEnabled = false;
-                options.DefectEnabled = false;
+                PipelineOptions pipelineOptions = _pipeline.Options;
+                // 보정 데이터가 없는 단계는 끈다(없으면 엔진이 오류를 낸다).
+                pipelineOptions.OffsetEnabled = options.Offset && _calibration.HasDark;
+                pipelineOptions.GainEnabled = options.Gain && _calibration.HasFlat;
+                pipelineOptions.DefectEnabled = options.Defect && _calibration.HasDefectMap;
+                pipelineOptions.DenoiseEnabled = options.Denoise;
+                pipelineOptions.EnhanceEnabled = options.Enhance;
                 ManagedImage output = _pipeline.Process(input, _calibration, cancellationToken);
                 StageTime[] times = _pipeline.LastTimings.Select(t => new StageTime(t.Name, t.Milliseconds)).ToArray();
                 return new BridgeProcessedImage(output, times);
@@ -86,6 +143,15 @@ public sealed class BridgeImageProcessingService : IImageProcessingService, IDis
             }
         }
 
+        public ushort[] CopyPixels()
+        {
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return image.ToArray();
+            }
+        }
+
         public bool RenderTo(IntPtr buffer, int stride, WindowSetting window)
         {
             lock (_gate)
@@ -94,7 +160,7 @@ public sealed class BridgeImageProcessingService : IImageProcessingService, IDis
                 {
                     return false;
                 }
-                image.RenderTo(buffer, stride, new WindowLevel(window.Center, window.Width));
+                image.RenderTo(buffer, stride, new WindowLevel(window.Center, window.Width) { Invert = window.Invert });
                 return true;
             }
         }

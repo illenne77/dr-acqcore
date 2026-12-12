@@ -47,14 +47,19 @@ internal sealed class FakeDetector : IDetectorService
         return ArmError is null ? Task.CompletedTask : Task.FromException(ArmError);
     }
 
+    /// <summary>다크 프레임의 화소 값.</summary>
+    public ushort DarkLevel { get; set; } = 100;
+    /// <summary>노출 영상의 화소 값.</summary>
+    public ushort ImageLevel { get; set; } = 1000;
+
     public Task<RawFrame> AcquireDarkAsync(CancellationToken cancellationToken = default)
     {
         Calls.Add("AcquireDark");
-        return Task.FromResult(new RawFrame(4, 4, new ushort[16], 1, FrameKind.Dark));
+        return Task.FromResult(new RawFrame(4, 4, Enumerable.Repeat(DarkLevel, 16).ToArray(), 1, FrameKind.Dark));
     }
 
     public void SendImage(uint frameNumber = 2) =>
-        ImageReceived?.Invoke(this, new RawFrame(4, 4, new ushort[16], frameNumber, FrameKind.Exposure));
+        ImageReceived?.Invoke(this, new RawFrame(4, 4, Enumerable.Repeat(ImageLevel, 16).ToArray(), frameNumber, FrameKind.Exposure));
 
     public void RaiseFault(DeviceFaultKind kind, string message) =>
         Faulted?.Invoke(this, new DeviceFaultEventArgs(Name, kind, message));
@@ -127,34 +132,113 @@ internal sealed class FakeGenerator : IGeneratorService
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 
-internal sealed class FakeProcessedImage(int width, int height) : IProcessedImage
+internal sealed class FakeProcessedImage(int width, int height, ProcessingOptions options) : IProcessedImage
 {
     public int Width { get; } = width;
     public int Height { get; } = height;
+    public ProcessingOptions Options { get; } = options;
     public bool IsDisposed { get; private set; }
-    public IReadOnlyList<StageTime> StageTimes { get; } = [new("denoise", 12), new("enhance", 5)];
+    public IReadOnlyList<StageTime> StageTimes { get; } =
+        options == ProcessingOptions.None ? [] : [new("denoise", 12), new("enhance", 5)];
     public WindowSetting AutoWindow() => new(2000, 4000);
+    public ushort[] CopyPixels() => Enumerable.Repeat((ushort)1000, Width * Height).ToArray();
     public bool RenderTo(IntPtr buffer, int stride, WindowSetting window) => !IsDisposed;
     public void Dispose() => IsDisposed = true;
 }
 
 internal sealed class FakeProcessing : IImageProcessingService
 {
-    public bool HasDark { get; private set; }
+    public RawFrame? Dark { get; private set; }
+    public RawFrame? Flat { get; private set; }
+    public byte[]? DefectMap { get; private set; }
+    public bool HasDark => Dark is not null;
+    public CalibrationStatus Calibration => new(Dark is not null, Flat is not null, DefectMap is not null);
     public Exception? ProcessError { get; set; }
     public List<FakeProcessedImage> Produced { get; } = [];
+    public List<string> Files { get; } = [];
 
-    public void SetDark(RawFrame? dark) => HasDark = dark is not null;
+    public void SetDark(RawFrame dark) => Dark = dark;
+    public void SetFlat(RawFrame flat) => Flat = flat;
+    public void SetDefectMap(byte[] map, int width, int height) => DefectMap = map;
 
-    public Task<IProcessedImage> ProcessAsync(RawFrame raw, CancellationToken cancellationToken = default)
+    public void ClearCalibration()
+    {
+        Dark = null;
+        Flat = null;
+        DefectMap = null;
+    }
+
+    public void SaveCalibration(string path) => Files.Add("save:" + path);
+
+    public void LoadCalibration(string path)
+    {
+        Files.Add("load:" + path);
+        Dark = new RawFrame(4, 4, new ushort[16], 0, FrameKind.Dark);
+        Flat = new RawFrame(4, 4, new ushort[16], 0, FrameKind.Exposure);
+        DefectMap = new byte[16];
+    }
+
+    public Task<IProcessedImage> ProcessAsync(RawFrame raw, ProcessingOptions options, CancellationToken cancellationToken = default)
     {
         if (ProcessError is not null)
         {
             return Task.FromException<IProcessedImage>(ProcessError);
         }
-        var image = new FakeProcessedImage(raw.Width, raw.Height);
+        var image = new FakeProcessedImage(raw.Width, raw.Height, options);
         Produced.Add(image);
         return Task.FromResult<IProcessedImage>(image);
+    }
+}
+
+internal sealed class FakeDicom : IDicomService
+{
+    private readonly List<string> _pending = [];
+
+    /// <summary>null이면 워크리스트 서버가 없는 것처럼 실패한다.</summary>
+    public IReadOnlyList<StudyItem>? Worklist { get; set; }
+    public Exception? SaveError { get; set; }
+    /// <summary>false면 전송에 실패해 대기열에 남는다.</summary>
+    public bool ServerAccepts { get; set; } = true;
+    public List<DxSaveRequest> Saved { get; } = [];
+    public List<string> Sent { get; } = [];
+    public int PendingCount => _pending.Count;
+
+    public Task<IReadOnlyList<StudyItem>> QueryWorklistAsync(CancellationToken cancellationToken = default) =>
+        Worklist is null
+            ? Task.FromException<IReadOnlyList<StudyItem>>(new DicomUnavailableException("워크리스트 조회 실패"))
+            : Task.FromResult(Worklist);
+
+    public Task<string> SaveAsync(DxSaveRequest request)
+    {
+        if (SaveError is not null)
+        {
+            return Task.FromException<string>(SaveError);
+        }
+        Saved.Add(request);
+        return Task.FromResult($"file{Saved.Count}.dcm");
+    }
+
+    public Task<bool> SendAsync(string path)
+    {
+        if (ServerAccepts)
+        {
+            Sent.Add(path);
+            return Task.FromResult(true);
+        }
+        _pending.Add(path);
+        return Task.FromResult(false);
+    }
+
+    public Task<int> RetryPendingAsync()
+    {
+        if (!ServerAccepts)
+        {
+            return Task.FromResult(0);
+        }
+        int count = _pending.Count;
+        Sent.AddRange(_pending);
+        _pending.Clear();
+        return Task.FromResult(count);
     }
 }
 
@@ -172,13 +256,14 @@ internal sealed class Rig
     public Rig()
     {
         Settings = new DeviceSettings { ImageTimeout = TimeSpan.FromMilliseconds(300) };
-        Workflow = new AcquisitionWorkflow(Detector, Generator, Processing, Log, Settings);
+        Workflow = new AcquisitionWorkflow(Detector, Generator, Processing, Dicom, Log, Settings);
         Generator.AfterExposure = () => Detector.SendImage();
     }
 
     public FakeDetector Detector { get; } = new();
     public FakeGenerator Generator { get; } = new();
     public FakeProcessing Processing { get; } = new();
+    public FakeDicom Dicom { get; } = new();
     public EventLog Log { get; } = new();
     public DeviceSettings Settings { get; }
     public AcquisitionWorkflow Workflow { get; }

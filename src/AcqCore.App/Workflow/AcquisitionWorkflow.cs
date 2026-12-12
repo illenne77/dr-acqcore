@@ -4,7 +4,7 @@ using AcqCore.Devices;
 namespace AcqCore.App.Workflow;
 
 /// <summary>
-/// 촬영 흐름을 이끈다: 장비 연결, 검사 선택, 준비, 노출 → 영상 수신 → 처리, 재촬영, 오류와 복구.
+/// 촬영 흐름을 이끈다: 장비 연결, 검사 선택, 준비, 노출 → 영상 수신 → 처리, 재촬영, 저장·전송, 보정, 오류와 복구.
 /// 화면을 모른다. 상태는 상태 기계에 전이를 요청해서만 바꾼다.
 /// </summary>
 public sealed class AcquisitionWorkflow
@@ -12,20 +12,29 @@ public sealed class AcquisitionWorkflow
     private readonly IDetectorService _detector;
     private readonly IGeneratorService _generator;
     private readonly IImageProcessingService _processing;
+    private readonly IDicomService _dicom;
     private readonly IEventLog _log;
     private readonly DeviceSettings _settings;
     private readonly object _gate = new();
+    private readonly SemaphoreSlim _reprocessing = new(1, 1);
     private TaskCompletionSource<RawFrame>? _awaitedImage;
     private IProcessedImage? _currentImage;
     private StudyItem? _currentStudy;
+    private RawFrame? _lastRaw;
+    private RawFrame? _darkFrame;
+    private (double Kilovolts, double MilliampereSeconds) _lastTechnique;
+    private ProcessingOptions _options = new();
+    private byte[]? _defectMap;
+    private (int Width, int Height) _defectMapSize;
     private string _faultReason = "";
 
     public AcquisitionWorkflow(IDetectorService detector, IGeneratorService generator,
-        IImageProcessingService processing, IEventLog log, DeviceSettings settings)
+        IImageProcessingService processing, IDicomService dicom, IEventLog log, DeviceSettings settings)
     {
         _detector = detector;
         _generator = generator;
         _processing = processing;
+        _dicom = dicom;
         _log = log;
         _settings = settings;
 
@@ -48,8 +57,18 @@ public sealed class AcquisitionWorkflow
     public StudyItem? CurrentStudy { get { lock (_gate) { return _currentStudy; } } }
     public IProcessedImage? CurrentImage { get { lock (_gate) { return _currentImage; } } }
     public string FaultReason { get { lock (_gate) { return _faultReason; } } }
+    /// <summary>다음 처리에 쓸 단계 설정.</summary>
+    public ProcessingOptions Options { get { lock (_gate) { return _options; } } }
+    public CalibrationStatus Calibration => _processing.Calibration;
+    /// <summary>보정 마법사가 만든 불량 화소 지도(0: 정상). 없으면 null.</summary>
+    public (byte[] Map, int Width, int Height)? DefectMap
+    {
+        get { lock (_gate) { return _defectMap is null ? null : (_defectMap, _defectMapSize.Width, _defectMapSize.Height); } }
+    }
+    /// <summary>보내지 못해 대기열에 남은 파일 수.</summary>
+    public int PendingSendCount => _dicom.PendingCount;
 
-    /// <summary>상태, 연결, 현재 검사나 영상이 바뀌면 올라온다. 아무 스레드에서나 올라온다.</summary>
+    /// <summary>상태, 연결, 현재 검사나 영상, 보정 데이터, 대기열이 바뀌면 올라온다. 아무 스레드에서나 올라온다.</summary>
     public event Action? Changed;
 
     /// <summary>두 장비에 연결한다. 실패하면 Fault로 간다.</summary>
@@ -105,7 +124,7 @@ public sealed class AcquisitionWorkflow
             if (!_processing.HasDark)
             {
                 RawFrame dark = await _detector.AcquireDarkAsync(cancellationToken).ConfigureAwait(false);
-                _processing.SetDark(dark);
+                SetDark(dark);
                 _log.Write("보정", $"다크 프레임 받음 ({dark.Width}×{dark.Height})");
             }
             Machine.TryFire(WorkflowTrigger.DevicesReady);
@@ -122,45 +141,30 @@ public sealed class AcquisitionWorkflow
     /// </summary>
     public async Task ExposeAsync(double kilovolts, double milliampereSeconds, CancellationToken cancellationToken = default)
     {
-        var awaited = new TaskCompletionSource<RawFrame>(TaskCreationOptions.RunContinuationsAsynchronously);
-        lock (_gate)
-        {
-            _awaitedImage = awaited;
-        }
+        TaskCompletionSource<RawFrame> awaited = AwaitImage();
         if (!Machine.TryFire(WorkflowTrigger.StartExposure, $"{kilovolts:0.#} kV, {milliampereSeconds:0.##} mAs"))
         {
+            StopAwaiting(awaited);
             return;
         }
         try
         {
-            await _detector.ArmAsync(cancellationToken).ConfigureAwait(false);
-            await _generator.SetTechniqueAsync(kilovolts, milliampereSeconds, cancellationToken).ConfigureAwait(false);
-            await _generator.PrepAsync(cancellationToken).ConfigureAwait(false);
-            await _generator.ExposeAsync(cancellationToken).ConfigureAwait(false);
-
-            RawFrame raw;
-            try
-            {
-                raw = await awaited.Task.WaitAsync(_settings.ImageTimeout, cancellationToken).ConfigureAwait(false);
-            }
-            catch (TimeoutException)
-            {
-                throw new DeviceException(_detector.Name, DeviceFaultKind.Timeout, "노출 뒤 영상이 오지 않습니다.");
-            }
+            RawFrame raw = await ExposeAndReceiveAsync(awaited, kilovolts, milliampereSeconds, cancellationToken).ConfigureAwait(false);
             if (!Machine.TryFire(WorkflowTrigger.ImageReceived, $"프레임 {raw.FrameNumber}, {raw.Width}×{raw.Height}"))
             {
                 return; // 그 사이 Fault로 갔다
             }
 
-            IProcessedImage processed = await _processing.ProcessAsync(raw, cancellationToken).ConfigureAwait(false);
+            IProcessedImage processed = await _processing.ProcessAsync(raw, Options, cancellationToken).ConfigureAwait(false);
             IProcessedImage? previous;
             lock (_gate)
             {
                 previous = _currentImage;
                 _currentImage = processed;
+                _lastRaw = raw;
+                _lastTechnique = (kilovolts, milliampereSeconds);
             }
-            if (Machine.TryFire(WorkflowTrigger.ProcessingCompleted,
-                    string.Join(", ", processed.StageTimes.Select(t => $"{t.Name} {t.Milliseconds:0} ms"))))
+            if (Machine.TryFire(WorkflowTrigger.ProcessingCompleted, DescribeStages(processed)))
             {
                 previous?.Dispose();
             }
@@ -184,18 +188,300 @@ public sealed class AcquisitionWorkflow
         }
         finally
         {
-            lock (_gate)
-            {
-                if (ReferenceEquals(_awaitedImage, awaited))
-                {
-                    _awaitedImage = null;
-                }
-            }
+            StopAwaiting(awaited);
         }
     }
 
     /// <summary>검토 중인 영상을 버리지 않고 같은 검사를 다시 찍을 준비로 돌아간다.</summary>
     public bool Retake() => Machine.TryFire(WorkflowTrigger.Retake);
+
+    /// <summary>
+    /// 단계 설정을 바꾼다. 검토 중이면 받아 둔 원시 영상을 그 설정으로 다시 처리해 보여 준다.
+    /// 다시 처리하다 실패하면 설정만 바뀌고 영상은 그대로 남는다.
+    /// </summary>
+    public async Task SetOptionsAsync(ProcessingOptions options, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            _options = options;
+        }
+        await _reprocessing.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            RawFrame? raw;
+            ProcessingOptions latest;
+            lock (_gate)
+            {
+                raw = _lastRaw;
+                latest = _options;
+            }
+            if (State != WorkflowState.Review || raw is null)
+            {
+                return;
+            }
+            IProcessedImage processed;
+            try
+            {
+                processed = await _processing.ProcessAsync(raw, latest, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                _log.Write("처리", $"다시 처리하지 못함: {e.Message}");
+                return;
+            }
+            IProcessedImage? previous;
+            lock (_gate)
+            {
+                if (Machine.State != WorkflowState.Review || !ReferenceEquals(_lastRaw, raw))
+                {
+                    previous = processed; // 그 사이 검토를 떠났다. 새로 만든 것을 버린다.
+                }
+                else
+                {
+                    previous = _currentImage;
+                    _currentImage = processed;
+                }
+            }
+            previous?.Dispose();
+            if (!ReferenceEquals(previous, processed))
+            {
+                _log.Write("처리", $"다시 처리: {DescribeStages(processed)}");
+            }
+        }
+        finally
+        {
+            _reprocessing.Release();
+        }
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// 검토한 영상을 DX 파일로 저장하고 PACS로 보낸다. 전송 실패는 오류 상태가 아니다:
+    /// 파일은 저장된 채 대기열에 남고 Done으로 간다. 파일을 쓰지 못하면 Review로 돌아온다.
+    /// </summary>
+    public async Task SendAsync(WindowSetting window)
+    {
+        StudyItem? study;
+        IProcessedImage? image;
+        (double Kilovolts, double MilliampereSeconds) technique;
+        lock (_gate)
+        {
+            study = _currentStudy;
+            image = _currentImage;
+            technique = _lastTechnique;
+        }
+        if (study is null || image is null || !Machine.TryFire(WorkflowTrigger.Send))
+        {
+            return;
+        }
+        string path;
+        try
+        {
+            path = await _dicom.SaveAsync(new DxSaveRequest(study, image, window, technique.Kilovolts, technique.MilliampereSeconds))
+                .ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _log.Write("DICOM", $"저장 실패: {e.Message}");
+            Machine.TryFire(WorkflowTrigger.SaveFailed, e.Message);
+            return;
+        }
+        _log.Write("DICOM", $"DX 파일 저장: {path}");
+
+        bool sent = await _dicom.SendAsync(path).ConfigureAwait(false);
+        if (sent)
+        {
+            _log.Write("DICOM", "PACS로 전송함");
+            if (_dicom.PendingCount > 0)
+            {
+                await RetryPendingAsync().ConfigureAwait(false);
+            }
+        }
+        else
+        {
+            _log.Write("DICOM", $"전송 실패. 대기열에 둠(미전송 {_dicom.PendingCount}건)");
+        }
+        Machine.TryFire(WorkflowTrigger.SendCompleted, sent ? "전송됨" : "전송 실패, 대기열에 남김");
+        Changed?.Invoke();
+    }
+
+    /// <summary>대기열에 남은 파일을 다시 보낸다.</summary>
+    public async Task RetryPendingAsync()
+    {
+        int before = _dicom.PendingCount;
+        if (before == 0)
+        {
+            return;
+        }
+        int sent = await _dicom.RetryPendingAsync().ConfigureAwait(false);
+        _log.Write("DICOM", $"대기열 다시 보내기: {before}건 중 {sent}건 전송, 미전송 {_dicom.PendingCount}건");
+        Changed?.Invoke();
+    }
+
+    /// <summary>전송을 마친 검사를 닫고 다음 검사를 받을 준비로 돌아간다.</summary>
+    public bool NextStudy()
+    {
+        if (!Machine.TryFire(WorkflowTrigger.NextStudy))
+        {
+            return false;
+        }
+        ClearStudy();
+        return true;
+    }
+
+    // ---- 보정 ----
+
+    /// <summary>다크 프레임을 여러 장 받아 평균한 것을 오프셋 보정에 쓴다. Idle에서만 한다.</summary>
+    public async Task<bool> CalibrateDarkAsync(int frames, CancellationToken cancellationToken = default)
+    {
+        if (!Machine.TryFire(WorkflowTrigger.StartCalibration, $"다크 {frames}장"))
+        {
+            return false;
+        }
+        try
+        {
+            await _detector.PrepareAsync(cancellationToken).ConfigureAwait(false);
+            var acquired = new List<RawFrame>();
+            for (int i = 0; i < frames; i++)
+            {
+                acquired.Add(await _detector.AcquireDarkAsync(cancellationToken).ConfigureAwait(false));
+            }
+            RawFrame dark = CalibrationMath.Average(acquired);
+            SetDark(dark);
+            // 다크가 바뀌면 그 다크로 만든 불량 화소 지도는 플랫을 다시 찍을 때 새로 만든다.
+            _log.Write("보정", $"다크 {frames}장 평균을 등록 ({dark.Width}×{dark.Height})");
+            return Machine.TryFire(WorkflowTrigger.CalibrationCompleted, "다크");
+        }
+        catch (DeviceException e)
+        {
+            EnterFault(e.Message);
+            return false;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _log.Write("보정", $"다크 등록 실패: {e.Message}");
+            Machine.TryFire(WorkflowTrigger.CalibrationCompleted, "실패");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 피사체 없이 여러 장을 찍어 평균한 플랫을 게인 보정에 쓰고, 다크와 플랫에서 불량 화소 지도를 만든다.
+    /// 다크를 먼저 받아야 한다. Idle에서만 한다.
+    /// </summary>
+    public async Task<bool> CalibrateFlatAsync(int frames, double kilovolts, double milliampereSeconds, CancellationToken cancellationToken = default)
+    {
+        RawFrame? dark;
+        lock (_gate)
+        {
+            dark = _darkFrame;
+        }
+        if (dark is null || !Machine.TryFire(WorkflowTrigger.StartCalibration, $"플랫 {frames}장, {kilovolts:0.#} kV, {milliampereSeconds:0.##} mAs"))
+        {
+            return false;
+        }
+        try
+        {
+            await _detector.PrepareAsync(cancellationToken).ConfigureAwait(false);
+            var acquired = new List<RawFrame>();
+            for (int i = 0; i < frames; i++)
+            {
+                TaskCompletionSource<RawFrame> awaited = AwaitImage();
+                try
+                {
+                    acquired.Add(await ExposeAndReceiveAsync(awaited, kilovolts, milliampereSeconds, cancellationToken).ConfigureAwait(false));
+                }
+                finally
+                {
+                    StopAwaiting(awaited);
+                }
+                if (State != WorkflowState.Calibrating)
+                {
+                    return false; // 그 사이 Fault로 갔다
+                }
+            }
+            RawFrame flat = CalibrationMath.Average(acquired);
+            byte[] map = CalibrationMath.FindDefects(dark, flat);
+            _processing.SetFlat(flat);
+            _processing.SetDefectMap(map, flat.Width, flat.Height);
+            lock (_gate)
+            {
+                _defectMap = map;
+                _defectMapSize = (flat.Width, flat.Height);
+            }
+            _log.Write("보정", $"플랫 {frames}장 평균을 등록, 불량 화소 {map.Count(b => b != 0)}개");
+            return Machine.TryFire(WorkflowTrigger.CalibrationCompleted, "플랫, 불량 화소 지도");
+        }
+        catch (DeviceException e)
+        {
+            EnterFault(e.Message);
+            return false;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _log.Write("보정", $"플랫 등록 실패: {e.Message}");
+            Machine.TryFire(WorkflowTrigger.CalibrationCompleted, "실패");
+            return false;
+        }
+    }
+
+    /// <summary>등록된 보정 데이터를 모두 지운다. 다음 준비 때 다크 한 장을 다시 받는다.</summary>
+    public void ClearCalibration()
+    {
+        _processing.ClearCalibration();
+        lock (_gate)
+        {
+            _darkFrame = null;
+            _defectMap = null;
+        }
+        _log.Write("보정", "보정 데이터를 지움");
+        Changed?.Invoke();
+    }
+
+    public bool SaveCalibration(string path)
+    {
+        try
+        {
+            string? directory = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+            _processing.SaveCalibration(path);
+            _log.Write("보정", $"보정 데이터 저장: {path}");
+            return true;
+        }
+        catch (Exception e)
+        {
+            _log.Write("보정", $"보정 데이터 저장 실패: {e.Message}");
+            return false;
+        }
+    }
+
+    public bool LoadCalibration(string path)
+    {
+        try
+        {
+            _processing.LoadCalibration(path);
+            lock (_gate)
+            {
+                // 파일에서 온 다크와 지도는 서비스 안에만 있다. 플랫을 다시 찍으려면 다크부터 받는다.
+                _darkFrame = null;
+                _defectMap = null;
+            }
+            _log.Write("보정", $"보정 데이터 불러옴: {path}");
+            Changed?.Invoke();
+            return true;
+        }
+        catch (Exception e)
+        {
+            _log.Write("보정", $"보정 데이터 불러오기 실패: {e.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>다크를 받아 둔 적이 있는지(플랫을 찍을 수 있는지).</summary>
+    public bool HasDarkFrame { get { lock (_gate) { return _darkFrame is not null; } } }
 
     /// <summary>사용자가 오류를 확인했다. 장비에 다시 연결하고, 성공하면 Idle로 돌아간다.</summary>
     public async Task AcknowledgeFaultAsync(CancellationToken cancellationToken = default)
@@ -228,6 +514,60 @@ public sealed class AcquisitionWorkflow
         }
         _log.Write("장비", "재연결 성공. 진행 중이던 촬영은 버림");
         Machine.TryFire(WorkflowTrigger.FaultCleared);
+    }
+
+    private void SetDark(RawFrame dark)
+    {
+        _processing.SetDark(dark);
+        lock (_gate)
+        {
+            _darkFrame = dark;
+        }
+        Changed?.Invoke();
+    }
+
+    private static string DescribeStages(IProcessedImage image) =>
+        image.StageTimes.Count == 0
+            ? "처리 단계 없음"
+            : string.Join(", ", image.StageTimes.Select(t => $"{t.Name} {t.Milliseconds:0} ms"));
+
+    private TaskCompletionSource<RawFrame> AwaitImage()
+    {
+        var awaited = new TaskCompletionSource<RawFrame>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate)
+        {
+            _awaitedImage = awaited;
+        }
+        return awaited;
+    }
+
+    private void StopAwaiting(TaskCompletionSource<RawFrame> awaited)
+    {
+        lock (_gate)
+        {
+            if (ReferenceEquals(_awaitedImage, awaited))
+            {
+                _awaitedImage = null;
+            }
+        }
+    }
+
+    /// <summary>디텍터 촬영 대기 → 조건 설정 → 제너레이터 준비 → 노출 → 영상 수신.</summary>
+    private async Task<RawFrame> ExposeAndReceiveAsync(TaskCompletionSource<RawFrame> awaited, double kilovolts,
+        double milliampereSeconds, CancellationToken cancellationToken)
+    {
+        await _detector.ArmAsync(cancellationToken).ConfigureAwait(false);
+        await _generator.SetTechniqueAsync(kilovolts, milliampereSeconds, cancellationToken).ConfigureAwait(false);
+        await _generator.PrepAsync(cancellationToken).ConfigureAwait(false);
+        await _generator.ExposeAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await awaited.Task.WaitAsync(_settings.ImageTimeout, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            throw new DeviceException(_detector.Name, DeviceFaultKind.Timeout, "노출 뒤 영상이 오지 않습니다.");
+        }
     }
 
     private void OnImageReceived(RawFrame frame)
@@ -278,6 +618,7 @@ public sealed class AcquisitionWorkflow
             image = _currentImage;
             _currentImage = null;
             _currentStudy = null;
+            _lastRaw = null;
         }
         image?.Dispose();
         Changed?.Invoke();

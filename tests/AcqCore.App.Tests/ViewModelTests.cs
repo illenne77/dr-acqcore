@@ -11,10 +11,18 @@ public class ViewModelTests
     private static (Rig Rig, ShellViewModel Shell) Create()
     {
         var rig = new Rig();
-        var worklist = new WorklistViewModel(rig.Workflow, new SampleWorklistSource());
+        return (rig, CreateShell(rig));
+    }
+
+    internal static ShellViewModel CreateShell(Rig rig)
+    {
+        var dispatcher = new ImmediateDispatcher();
+        var worklist = new WorklistViewModel(rig.Workflow, new SampleWorklistSource(), rig.Dicom, rig.Log);
         var acquisition = new AcquisitionViewModel(rig.Workflow);
-        var shell = new ShellViewModel(rig.Workflow, rig.Log, new ImmediateDispatcher(), worklist, acquisition);
-        return (rig, shell);
+        var review = new ReviewViewModel(rig.Workflow);
+        var calibration = new CalibrationViewModel(rig.Workflow, Path.Combine(Path.GetTempPath(), "acqcore-none", "calibration.bin"));
+        var eventLog = new EventLogViewModel(rig.Log, dispatcher);
+        return new ShellViewModel(rig.Workflow, rig.Log, dispatcher, worklist, acquisition, review, calibration, eventLog);
     }
 
     [Fact]

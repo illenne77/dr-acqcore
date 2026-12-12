@@ -10,6 +10,7 @@ public enum WorkflowState
     Review,
     Sending,
     Done,
+    Calibrating,
     Fault,
 }
 
@@ -25,6 +26,9 @@ public enum WorkflowTrigger
     SendCompleted,
     NextStudy,
     CancelStudy,
+    SaveFailed,
+    StartCalibration,
+    CalibrationCompleted,
     DeviceFault,
     FaultCleared,
 }
@@ -52,6 +56,9 @@ public sealed class WorkflowStateMachine
         [(WorkflowState.PatientSelected, WorkflowTrigger.CancelStudy)] = WorkflowState.Idle,
         [(WorkflowState.Ready, WorkflowTrigger.CancelStudy)] = WorkflowState.Idle,
         [(WorkflowState.Review, WorkflowTrigger.CancelStudy)] = WorkflowState.Idle, // 보내지 않고 검사를 닫음(영상은 버림)
+        [(WorkflowState.Sending, WorkflowTrigger.SaveFailed)] = WorkflowState.Review, // 파일을 쓰지 못함. 다시 보낼 수 있게 돌아간다
+        [(WorkflowState.Idle, WorkflowTrigger.StartCalibration)] = WorkflowState.Calibrating,
+        [(WorkflowState.Calibrating, WorkflowTrigger.CalibrationCompleted)] = WorkflowState.Idle,
         [(WorkflowState.Fault, WorkflowTrigger.FaultCleared)] = WorkflowState.Idle,
     };
 

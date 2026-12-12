@@ -40,6 +40,9 @@ public partial class App : Application
         services.AddSingleton<IEventLog, EventLog>();
         services.AddSingleton<IWorklistSource, SampleWorklistSource>();
         services.AddSingleton<IImageProcessingService, BridgeImageProcessingService>();
+        // DICOM 상대는 실행 파일 옆의 acqcore.json으로 바꾼다. 없으면 시뮬레이터의 가상 PACS를 쓴다.
+        services.AddSingleton(DicomSettings.LoadOrDefault(Path.Combine(AppContext.BaseDirectory, "acqcore.json")));
+        services.AddSingleton<IDicomService, DicomService>();
         services.AddSingleton<IDetectorService>(provider => new DetectorClient(
             () => new TcpTransport(DeviceHost, DetectorControlPort),
             () => new TcpTransport(DeviceHost, DetectorImagePort),
@@ -50,6 +53,11 @@ public partial class App : Application
         services.AddSingleton<AcquisitionWorkflow>();
         services.AddSingleton<WorklistViewModel>();
         services.AddSingleton<AcquisitionViewModel>();
+        services.AddSingleton<ReviewViewModel>();
+        services.AddSingleton(provider => new CalibrationViewModel(
+            provider.GetRequiredService<AcquisitionWorkflow>(),
+            Path.Combine(AppContext.BaseDirectory, "data", "calibration.bin")));
+        services.AddSingleton<EventLogViewModel>();
         services.AddSingleton<ShellViewModel>();
         services.AddSingleton<MainWindow>();
         return services.BuildServiceProvider();

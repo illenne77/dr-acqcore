@@ -22,6 +22,9 @@ public class WorkflowStateMachineTests
         { S.PatientSelected, T.CancelStudy, S.Idle },
         { S.Ready, T.CancelStudy, S.Idle },
         { S.Review, T.CancelStudy, S.Idle },
+        { S.Sending, T.SaveFailed, S.Review },
+        { S.Idle, T.StartCalibration, S.Calibrating },
+        { S.Calibrating, T.CalibrationCompleted, S.Idle },
         { S.Fault, T.FaultCleared, S.Idle },
     };
 
@@ -39,6 +42,7 @@ public class WorkflowStateMachineTests
             S.Review => [T.SelectStudy, T.DevicesReady, T.StartExposure, T.ImageReceived, T.ProcessingCompleted],
             S.Sending => [T.SelectStudy, T.DevicesReady, T.StartExposure, T.ImageReceived, T.ProcessingCompleted, T.Send],
             S.Done => [T.SelectStudy, T.DevicesReady, T.StartExposure, T.ImageReceived, T.ProcessingCompleted, T.Send, T.SendCompleted],
+            S.Calibrating => [T.StartCalibration],
             S.Fault => [T.DeviceFault],
             _ => throw new ArgumentOutOfRangeException(nameof(state)),
         };
