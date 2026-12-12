@@ -1,0 +1,114 @@
+using AcqBridge;
+using AcqCore.Devices;
+
+namespace AcqCore.App.Services;
+
+/// <summary>
+/// 브리지(AcqBridge)를 감싼 처리 서비스. 네이티브를 소유하는 관리 객체는 이 파일 밖으로 나가지 않는다.
+/// </summary>
+public sealed class BridgeImageProcessingService : IImageProcessingService, IDisposable
+{
+    private readonly object _gate = new(); // 파이프라인과 보정 데이터는 한 번에 한 스레드만 쓴다
+    private readonly ProcessingPipeline _pipeline = new();
+    private readonly CalibrationStore _calibration = new();
+    private bool _disposed;
+
+    public bool HasDark
+    {
+        get { lock (_gate) { return !_disposed && _calibration.HasDark; } }
+    }
+
+    public void SetDark(RawFrame? dark)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _calibration.Clear();
+            if (dark is not null)
+            {
+                using ManagedImage image = ManagedImage.FromPixels(dark.Pixels, dark.Width, dark.Height);
+                _calibration.SetDark(image); // 복사해서 보관하므로 image는 바로 해제한다
+            }
+        }
+    }
+
+    public Task<IProcessedImage> ProcessAsync(RawFrame raw, CancellationToken cancellationToken = default)
+    {
+        // 엔진 호출은 작업 스레드에서 동기로 한다.
+        return Task.Run<IProcessedImage>(() =>
+        {
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                using ManagedImage input = ManagedImage.FromPixels(raw.Pixels, raw.Width, raw.Height);
+                PipelineOptions options = _pipeline.Options;
+                // 보정 데이터가 없는 단계는 끈다(없으면 엔진이 오류를 낸다). 게인과 불량 화소는 M3의 보정 마법사에서 켠다.
+                options.OffsetEnabled = _calibration.HasDark;
+                options.GainEnabled = false;
+                options.DefectEnabled = false;
+                ManagedImage output = _pipeline.Process(input, _calibration, cancellationToken);
+                StageTime[] times = _pipeline.LastTimings.Select(t => new StageTime(t.Name, t.Milliseconds)).ToArray();
+                return new BridgeProcessedImage(output, times);
+            }
+        }, cancellationToken);
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+            _disposed = true;
+            _pipeline.Dispose();
+            _calibration.Dispose();
+        }
+    }
+
+    private sealed class BridgeProcessedImage(ManagedImage image, IReadOnlyList<StageTime> stageTimes) : IProcessedImage
+    {
+        private readonly object _gate = new(); // 렌더 도중에 해제되지 않게 한다
+        private bool _disposed;
+
+        public int Width { get; } = image.Width;
+        public int Height { get; } = image.Height;
+        public IReadOnlyList<StageTime> StageTimes { get; } = stageTimes;
+
+        public WindowSetting AutoWindow()
+        {
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                WindowLevel level = image.AutoWindowLevel();
+                return new WindowSetting(level.Center, level.Width);
+            }
+        }
+
+        public bool RenderTo(IntPtr buffer, int stride, WindowSetting window)
+        {
+            lock (_gate)
+            {
+                if (_disposed)
+                {
+                    return false;
+                }
+                image.RenderTo(buffer, stride, new WindowLevel(window.Center, window.Width));
+                return true;
+            }
+        }
+
+        public void Dispose()
+        {
+            lock (_gate)
+            {
+                if (!_disposed)
+                {
+                    _disposed = true;
+                    image.Dispose();
+                }
+            }
+        }
+    }
+}

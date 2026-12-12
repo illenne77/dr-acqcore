@@ -7,6 +7,15 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AcqCore.App.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\AcqBridge\AcqBridge.vcxproj" />
     <ProjectReference Include="..\AcqCore.Devices\AcqCore.Devices.csproj" />
     <ProjectReference Include="..\AcqCore.Ai\AcqCore.Ai.csproj" />
