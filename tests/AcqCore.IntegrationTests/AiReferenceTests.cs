@@ -16,7 +16,7 @@ public sealed class AiReferenceTests(ITestOutputHelper output)
 {
     // PyTorch 쪽 전처리는 Python의 OpenCV, 이쪽은 엔진의 OpenCV라 줄이기 결과가 조금 다를 수 있다.
     private const float Tolerance = 0.001f;
-    // 활성 지도는 점수로 눌리기 전의 값이다. 값 범위(약 2.7)의 0.1% 안쪽으로 둔다. 이 PC에서 잰 차는 0.00001이었다.
+    // 활성 지도는 점수로 눌리기 전의 값이다. 기준 지도의 값 범위(약 13.5)에 견줘 충분히 작게 둔다.
     private const float CamTolerance = 0.002f;
 
     private static string? FindUp(params string[] parts)
