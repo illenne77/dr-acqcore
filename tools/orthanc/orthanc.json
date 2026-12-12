@@ -1,0 +1,20 @@
+{
+  "Name": "orthanc-acqcore-demo",
+  "DicomAet": "ORTHANC",
+  "DicomPort": 4242,
+  "HttpPort": 8042,
+  "RemoteAccessAllowed": true,
+  "AuthenticationEnabled": false,
+  "DicomCheckCalledAet": false,
+  "DicomAlwaysAllowEcho": true,
+  "DicomAlwaysAllowStore": true,
+  "DicomAlwaysAllowFind": true,
+  "DicomAlwaysAllowFindWorklist": true,
+  "Plugins": [ "/usr/local/share/orthanc/plugins/libModalityWorklists.so" ],
+  "Worklists": {
+    "Enable": true,
+    "Database": "/worklists",
+    "FilterIssuerAet": false,
+    "LimitAnswers": 0
+  }
+}

@@ -1,0 +1,14 @@
+# Local Orthanc for trying worklist query (C-FIND) and image send (C-STORE) against a real PACS.
+# Demo only: authentication is off, so the ports are bound to this PC (127.0.0.1) only.
+#
+#   src\AcqCore.Simulators\bin\Debug\net10.0-windows\AcqCore.Simulators.exe --write-worklist tools\orthanc\worklists
+#   docker compose -f tools\orthanc\docker-compose.yml up -d
+services:
+  orthanc:
+    image: jodogne/orthanc-plugins
+    ports:
+      - "127.0.0.1:4242:4242"
+      - "127.0.0.1:8042:8042"
+    volumes:
+      - ./orthanc.json:/etc/orthanc/orthanc.json:ro
+      - ./worklists:/worklists:ro
