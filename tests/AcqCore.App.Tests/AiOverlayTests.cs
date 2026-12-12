@@ -8,10 +8,13 @@ namespace AcqCore.App.Tests;
 public class AiOverlayTests
 {
     [Fact]
-    public void Normalize_maps_the_lowest_value_to_0_and_the_highest_to_1()
+    public void Only_positive_evidence_is_kept_and_weak_maps_stay_weak()
     {
-        Assert.Equal([0f, 0.5f, 0.25f, 1f], CamMath.Normalize([-1f, 1f, 0f, 3f]));
-        Assert.Equal([0f, 0f, 0f], CamMath.Normalize([5f, 5f, 5f])); // 고른 지도는 보일 것이 없다
+        Assert.Equal([0f, 1f / 3f, 0f, 1f], CamMath.PositiveEvidence([-1f, 1f, 0f, 3f]));
+        Assert.Equal([0f, 0.5f, 1f], CamMath.PositiveEvidence([-2f, 3f, 6f]));       // 바닥보다 크면 가장 높은 칸이 1
+        Assert.Equal([0f, 0.5f], CamMath.PositiveEvidence([-9f, 1.5f]));             // 약한 지도는 1까지 가지 않는다
+        Assert.Equal([0f, 0f, 0f], CamMath.PositiveEvidence([-5f, -0.5f, 0f]));      // 양수가 없으면 그릴 것이 없다
+        Assert.Equal([0f, 1f], CamMath.PositiveEvidence([float.NaN, 3f]));
     }
 
     [Fact]
@@ -65,17 +68,38 @@ public class AiOverlayTests
     }
 
     [Fact]
-    public void Heat_colour_is_transparent_below_the_threshold_and_grows_redder_and_more_opaque()
+    public void Heat_colour_follows_jet_and_grows_more_opaque_with_the_value()
     {
-        Assert.Equal(0, CamMath.HeatColor(0).A);
-        Assert.Equal(0, CamMath.HeatColor(CamMath.HeatThreshold).A);
-        (byte a1, byte r1, byte g1, _) = CamMath.HeatColor(0.6);
-        (byte a2, byte r2, byte g2, _) = CamMath.HeatColor(1.0);
+        // Jet의 마디: 남색, 파랑, 청록, 초록(가운데), 노랑, 빨강, 검붉은색
+        Assert.Equal((0, 0, 128), CamMath.Jet(0));
+        Assert.Equal((0, 0, 255), CamMath.Jet(0.125));
+        Assert.Equal((0, 255, 255), CamMath.Jet(0.375));
+        Assert.Equal((128, 255, 128), CamMath.Jet(0.5));
+        Assert.Equal((255, 255, 0), CamMath.Jet(0.625));
+        Assert.Equal((255, 0, 0), CamMath.Jet(0.875));
+        Assert.Equal((128, 0, 0), CamMath.Jet(1));
+        Assert.Equal(CamMath.Jet(0), CamMath.Jet(double.NaN));
+
+        // 0은 칠하지 않는다. 0에서 1까지가 Jet 전체다.
+        Assert.Equal((0, 0, 0, 0), CamMath.HeatColor(0));
+
+        Assert.Equal((0, 0, 0, 0), CamMath.HeatColor(double.NaN));
+        (byte a1, byte r1, byte g1, byte b1) = CamMath.HeatColor(0.5);
+        (byte a2, byte r2, byte g2, byte b2) = CamMath.HeatColor(1.0);
         Assert.True(a1 > 0 && a2 > a1);
-        Assert.True(a2 <= 160);          // 가장 진한 곳도 영상이 비쳐 보인다
-        Assert.Equal((255, 255), (r1, r2));
-        Assert.True(g2 < g1);            // 노랑에서 빨강으로
+        Assert.Equal(CamMath.Jet(0.5), (r1, g1, b1));
+        Assert.Equal(CamMath.Jet(1), (r2, g2, b2));
         Assert.Equal(CamMath.HeatColor(1.0), CamMath.HeatColor(7.0)); // 범위 밖은 끝값
+        Assert.Equal(CamMath.MaxHeatAlpha, a2);
+
+        // 점수에 비례한 진하기: 기준점 이상은 그대로, 0.02는 거의 안 보인다. 색은 바뀌지 않는다.
+        Assert.Equal(1.0, CamMath.Strength(0.57));
+        Assert.Equal(0.5, CamMath.Strength(0.25), 6);
+        Assert.Equal(0.0, CamMath.Strength(double.NaN));
+        (byte faint, byte fr, byte fg, byte fb) = CamMath.HeatColor(1.0, CamMath.Strength(0.02));
+        Assert.InRange(faint, 0, 4);
+        Assert.Equal(CamMath.HeatColor(1.0) with { A = faint }, (faint, fr, fg, fb));
+        Assert.True(CamMath.MaxHeatAlpha <= 102, "가장 진한 곳도 영상이 60% 넘게 비쳐야 한다");
     }
 
     [Theory]
@@ -99,15 +123,19 @@ public class AiOverlayTests
     }
 
     [Fact]
-    public async Task The_highest_scoring_finding_is_shown_as_a_heatmap_by_default()
+    public async Task The_overlay_is_off_until_the_user_turns_it_on()
     {
         (Rig rig, ShellViewModel shell) = await ReviewAsync();
         AiPreviewViewModel ai = shell.AiPreview;
 
         Assert.Equal("Infiltration", ai.SelectedFinding?.Label);
+        Assert.Equal(AiOverlayMode.Off, ai.OverlayMode);
+        Assert.Null(ai.Overlay);
+        Assert.Equal("", ai.OverlayText);
+        ai.OverlayMode = AiOverlayMode.Heatmap;
         AiOverlayVisual overlay = Assert.IsType<AiOverlayVisual>(ai.Overlay);
         Assert.Equal((AiOverlayMode.Heatmap, "Infiltration", 2, 2), (overlay.Mode, overlay.Label, overlay.Width, overlay.Height));
-        Assert.Equal([0f, 0.5f, 0.25f, 1f], overlay.Values);
+        Assert.Equal([0f, 1f / 3f, 0f, 1f], overlay.Values); // 양수인 칸만
         (int x, int y, int side) = AiPreviewViewModel.AnalyzedSquare(rig.Workflow.CurrentImage!.Width, rig.Workflow.CurrentImage.Height);
         Assert.Equal((x, y, side), (overlay.CropX, overlay.CropY, overlay.CropSide));
         Assert.Contains("Infiltration", ai.OverlayText);
@@ -119,18 +147,32 @@ public class AiOverlayTests
     {
         (_, ShellViewModel shell) = await ReviewAsync();
         AiPreviewViewModel ai = shell.AiPreview;
+        ai.OverlayMode = AiOverlayMode.Heatmap;
 
         ai.SelectedFinding = ai.Findings.Single(f => f.Label == "Cardiomegaly");
         Assert.Equal("Cardiomegaly", ai.Overlay?.Label);
         Assert.Equal([0f, 0f, 0f, 1f], ai.Overlay!.Values);
 
+        Assert.True(ai.ShowHeatLegend && !ai.ShowContourLegend, "히트맵일 때는 색 범례만");
+        Assert.Equal(0.82, ai.Overlay!.Strength, 3); // Cardiomegaly 0.41: 기준점 아래라 조금 옅게
+        Assert.Contains("옅게", ai.OverlayText);
+        ai.SelectedFinding = ai.Findings.Single(f => f.Label == "Infiltration"); // 0.57
+        Assert.Equal(1.0, ai.Overlay!.Strength);
+        Assert.DoesNotContain("옅게", ai.OverlayText);
+        ai.SelectedFinding = ai.Findings.Single(f => f.Label == "Mass"); // 0.17
+        Assert.Equal(0.34, ai.Overlay!.Strength, 3);
+        Assert.Equal([0f, 0f, 0f, 0f], ai.Overlay!.Values); // 지도가 모두 음수: 그릴 것이 없다
+        Assert.Contains("그릴 것이 없습니다", ai.OverlayText);
+        ai.SelectedFinding = ai.Findings.Single(f => f.Label == "Cardiomegaly");
         ai.OverlayModeIndex = 2;
         Assert.Equal(AiOverlayMode.Contour, ai.Overlay?.Mode);
+        Assert.True(ai.ShowContourLegend && !ai.ShowHeatLegend, "윤곽선일 때는 선 범례만");
 
         ai.OverlayModeIndex = 0;
         Assert.Null(ai.Overlay);
         Assert.Equal("", ai.OverlayText);
 
+        Assert.False(ai.ShowHeatLegend || ai.ShowContourLegend, "끄면 범례도 없다");
         ai.OverlayModeIndex = 9; // 없는 값은 무시한다
         Assert.Equal(AiOverlayMode.Off, ai.OverlayMode);
 
@@ -159,8 +201,8 @@ public class AiOverlayTests
     {
         (Rig rig, ShellViewModel shell) = await ReviewAsync();
         AiPreviewViewModel ai = shell.AiPreview;
-        AiOverlayVisual first = ai.Overlay!;
         ai.OverlayMode = AiOverlayMode.Contour;
+        AiOverlayVisual first = ai.Overlay!;
 
         // 돌리면 새 영상이라 다시 분석한다. 고른 표시 방법은 남는다.
         await shell.Review.RotateRightCommand.ExecuteAsync(null);
@@ -194,6 +236,7 @@ public class AiOverlayTests
     {
         // 히트맵은 화면에만 그린다. 저장 요청에 가는 영상은 검토한 영상 그대로다.
         (Rig rig, ShellViewModel shell) = await ReviewAsync();
+        shell.AiPreview.OverlayMode = AiOverlayMode.Heatmap;
         Assert.NotNull(shell.AiPreview.Overlay);
         var reviewed = rig.Workflow.CurrentImage;
 

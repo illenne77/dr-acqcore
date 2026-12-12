@@ -6,28 +6,42 @@ namespace AcqCore.App.Controls;
 /// </summary>
 internal static class CamMath
 {
-    /// <summary>이 값보다 낮은 곳은 히트맵을 칠하지 않는다(가장 낮은 곳 0, 가장 높은 곳 1).</summary>
-    public const double HeatThreshold = 0.5;
 
-    /// <summary>가장 낮은 값을 0, 가장 높은 값을 1로 편다. 값이 모두 같으면 모두 0이다.</summary>
-    public static float[] Normalize(IReadOnlyList<float> values)
+    /// <summary>
+    /// 지도 값이 이만큼이면 가장 진하게 그린다. 가장 높은 칸이 이보다 크면 그 칸을 기준으로 삼는다.
+    /// 지도마다 최댓값으로 펴면 근거가 약한 지도도 빨갛게 보이므로 바닥을 둔다. 3은 이 데모에서 고른 값이다.
+    /// </summary>
+    public const float PositiveScaleFloor = 3f;
+
+    /// <summary>윤곽선을 그리는 높이(PositiveEvidence가 낸 0~1 값).</summary>
+    public const double ContourOuterLevel = 0.15;
+    public const double ContourInnerLevel = 0.6;
+
+    /// <summary>
+    /// 소견 쪽 근거만 남긴다. 지도의 칸 값은 그 자리가 소견 쪽으로 기여한 양이고 음수는 "아니다" 쪽이다.
+    /// 0 이하는 0으로, 양수는 max(가장 높은 칸, PositiveScaleFloor)로 나눠 0~1로 만든다.
+    /// 양수인 칸이 없으면 모두 0이라 그릴 것이 없다.
+    /// </summary>
+    public static float[] PositiveEvidence(IReadOnlyList<float> values)
     {
-        float min = float.PositiveInfinity;
-        float max = float.NegativeInfinity;
+        float max = 0f;
         foreach (float v in values)
         {
-            min = Math.Min(min, v);
-            max = Math.Max(max, v);
+            if (float.IsFinite(v))
+            {
+                max = Math.Max(max, v);
+            }
         }
         var result = new float[values.Count];
-        float range = max - min;
-        if (!(range > 0) || !float.IsFinite(range))
+        if (!(max > 0))
         {
             return result;
         }
+        float scale = Math.Max(max, PositiveScaleFloor);
         for (int i = 0; i < result.Length; i++)
         {
-            result[i] = (values[i] - min) / range;
+            float v = values[i];
+            result[i] = float.IsFinite(v) && v > 0 ? v / scale : 0f;
         }
         return result;
     }
@@ -115,18 +129,45 @@ internal static class CamMath
     }
 
     /// <summary>
-    /// 히트맵 색(앞에 곱하지 않은 값). 문턱 아래는 투명하고, 위로 갈수록 노랑에서 빨강으로, 더 불투명하게 간다.
-    /// 무지개색을 쓰지 않는 까닭: 밝기가 들쭉날쭉해 없는 경계가 보인다.
+    /// 히트맵이 가장 진한 곳의 불투명도(0~255). 90이면 약 35%라 아래 영상이 65%쯤 비친다.
     /// </summary>
-    public static (byte A, byte R, byte G, byte B) HeatColor(double value)
+    public const byte MaxHeatAlpha = 90;
+
+    /// <summary>모델의 기준점. 점수가 이보다 높으면 "있음" 쪽이다.</summary>
+    public const double OperatingPoint = 0.5;
+
+    /// <summary>
+    /// 소견 점수에 따른 진하기(0~1). 기준점 이상이면 1, 그 아래는 점수에 비례해 옅어진다.
+    /// 지도는 소견마다 따로 펴서 그리므로, 이것이 없으면 점수 0.02인 소견도 진하게 보인다.
+    /// </summary>
+    public static double Strength(double score) =>
+        double.IsNaN(score) ? 0 : Math.Clamp(score / OperatingPoint, 0, 1);
+
+    /// <summary>
+    /// Jet 컬러맵(0 = 남색, 파랑, 청록, 초록, 노랑, 빨강, 1 = 검붉은색). 흔히 쓰는 조각 선형 식이다:
+    /// 성분마다 1.5 - |4v - c|를 0~1로 자른다(c는 빨강 3, 초록 2, 파랑 1).
+    /// </summary>
+    public static (byte R, byte G, byte B) Jet(double value)
     {
-        double t = (Math.Clamp(value, 0, 1) - HeatThreshold) / (1 - HeatThreshold);
+        double v = double.IsNaN(value) ? 0 : Math.Clamp(value, 0, 1);
+        static byte Channel(double v, double centre) => (byte)Math.Round(255 * Math.Clamp(1.5 - Math.Abs(4 * v - centre), 0, 1));
+        return (Channel(v, 3), Channel(v, 2), Channel(v, 1));
+    }
+
+    /// <summary>
+    /// 히트맵 색(앞에 곱하지 않은 값). value는 PositiveEvidence가 낸 0~1 값이고 0은 칠하지 않는다.
+    /// 0에서 1까지를 Jet 전체(파랑에서 빨강)로 칠하고, 위로 갈수록 더 불투명하게 한다.
+    /// strength는 소견 점수에 따른 진하기.
+    /// </summary>
+    public static (byte A, byte R, byte G, byte B) HeatColor(double value, double strength = 1)
+    {
+        double t = double.IsNaN(value) ? 0 : Math.Clamp(value, 0, 1);
         if (!(t > 0))
         {
             return (0, 0, 0, 0);
         }
-        byte Mix(double from, double to) => (byte)Math.Round(from + (to - from) * t);
-        return ((byte)Math.Round(150 * Math.Sqrt(t)), 255, Mix(215, 60), Mix(70, 40));
+        (byte r, byte g, byte b) = Jet(t);
+        return ((byte)Math.Round(MaxHeatAlpha * Math.Sqrt(t) * Math.Clamp(strength, 0, 1)), r, g, b);
     }
 
     private static bool Crosses(double from, double to, double level, out double t)

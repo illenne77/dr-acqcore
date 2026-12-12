@@ -355,7 +355,7 @@ internal sealed class FakeAi : IAiPreviewService
                 {
                     ["Cardiomegaly"] = new(2, 2, [0f, 0f, 0f, 4f]),
                     ["Infiltration"] = new(2, 2, [-1f, 1f, 0f, 3f]),
-                    ["Mass"] = new(2, 2, [5f, 5f, 5f, 5f]),
+                    ["Mass"] = new(2, 2, [-5f, -1f, -2f, -0.5f]), // 소견 쪽 근거가 없는 지도
                 }
                 : new Dictionary<string, AcqCore.Ai.AiCam>(),
         };

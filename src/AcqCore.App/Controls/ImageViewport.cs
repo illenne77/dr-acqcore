@@ -162,8 +162,8 @@ public sealed class ImageViewport : Border
             else
             {
                 float[] grid = CamMath.Upsample(overlay.Values, overlay.Width, overlay.Height, ContourGridSize);
-                _aiContourOuter = BuildContour(grid, 0.5);
-                _aiContourInner = BuildContour(grid, 0.8);
+                _aiContourOuter = BuildContour(grid, CamMath.ContourOuterLevel);
+                _aiContourInner = BuildContour(grid, CamMath.ContourInnerLevel);
             }
         }
         Point topLeft = ToView(overlay.CropX, overlay.CropY, w, h, fitPerPixel);
@@ -176,6 +176,7 @@ public sealed class ImageViewport : Border
         }
         // 윤곽선은 단위 정사각형 좌표로 만들어 두었다. 굵기가 줌에 따라 변하지 않게 점만 옮긴다.
         var toView = new MatrixTransform(rect.Width, 0, 0, rect.Height, rect.X, rect.Y);
+        dc.PushOpacity(overlay.Strength); // 점수가 낮은 소견은 선도 옅게
         foreach ((Geometry? geometry, Pen pen) in new[] { (_aiContourOuter, ContourOuterPen), (_aiContourInner, ContourInnerPen) })
         {
             if (geometry is null)
@@ -187,6 +188,7 @@ public sealed class ImageViewport : Border
             dc.DrawGeometry(null, ContourShadowPen, placed);
             dc.DrawGeometry(null, pen, placed);
         }
+        dc.Pop();
     }
 
     private static BitmapSource BuildHeatmap(AiOverlayVisual overlay)
@@ -195,7 +197,7 @@ public sealed class ImageViewport : Border
         var pixels = new byte[HeatmapSize * HeatmapSize * 4];
         for (int i = 0; i < grid.Length; i++)
         {
-            (byte a, byte r, byte g, byte b) = CamMath.HeatColor(grid[i]);
+            (byte a, byte r, byte g, byte b) = CamMath.HeatColor(grid[i], overlay.Strength);
             // Pbgra32: 색에 불투명도를 미리 곱해 둔다.
             pixels[4 * i] = (byte)(b * a / 255);
             pixels[4 * i + 1] = (byte)(g * a / 255);

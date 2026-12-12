@@ -29,7 +29,7 @@ public enum AiOverlayMode
 /// 격자는 영상 화소 좌표로 (CropX, CropY)에서 시작하는 한 변 CropSide의 정사각형을 덮는다(모델이 본 가운데 부분).
 /// </summary>
 public sealed record AiOverlayVisual(AiOverlayMode Mode, string Label, int Width, int Height, float[] Values,
-    double CropX, double CropY, double CropSide);
+    double CropX, double CropY, double CropSide, double Strength = 1);
 
 /// <summary>
 /// 검토 화면의 AI 미리보기. 새 영상이 오면 따로 추론하고 점수 목록을 보인다.
@@ -52,7 +52,7 @@ public sealed class AiPreviewViewModel : ObservableObject
     private IReadOnlyDictionary<string, AiCam> _cams = new Dictionary<string, AiCam>();
     private (int Width, int Height) _imageSize;
     private AiFindingRow? _selectedFinding;
-    private AiOverlayMode _overlayMode = AiOverlayMode.Heatmap;
+    private AiOverlayMode _overlayMode = AiOverlayMode.Off; // 기본은 끔: 사용자가 켤 때만 영상 위에 그린다
     private AiOverlayVisual? _overlay;
     private string _overlayText = "";
     public AiPreviewViewModel(AcquisitionWorkflow workflow, IAiPreviewService service, IEventLog log, IUiDispatcher dispatcher)
@@ -137,7 +137,27 @@ public sealed class AiPreviewViewModel : ObservableObject
     }
 
     /// <summary>영상 위에 그릴 것. 끔이거나 지도가 없으면 null.</summary>
-    public AiOverlayVisual? Overlay { get => _overlay; private set => SetProperty(ref _overlay, value); }
+    public AiOverlayVisual? Overlay
+    {
+        get => _overlay;
+        private set
+        {
+            if (SetProperty(ref _overlay, value))
+            {
+                OnPropertyChanged(nameof(ShowHeatLegend));
+                OnPropertyChanged(nameof(ShowContourLegend));
+                OnPropertyChanged(nameof(ShowLegendNote));
+            }
+        }
+    }
+
+    /// <summary>히트맵을 그리고 있을 때만 색 범례를 보인다.</summary>
+    public bool ShowHeatLegend => _overlay?.Mode == AiOverlayMode.Heatmap;
+
+    public bool ShowLegendNote => _overlay is not null;
+
+    /// <summary>윤곽선을 그리고 있을 때만 선 범례를 보인다.</summary>
+    public bool ShowContourLegend => _overlay?.Mode == AiOverlayMode.Contour;
 
     /// <summary>지금 무엇을 그리고 있는지, 또는 그리지 못하는 이유.</summary>
     public string OverlayText { get => _overlayText; private set => SetProperty(ref _overlayText, value); }
@@ -173,8 +193,15 @@ public sealed class AiPreviewViewModel : ObservableObject
             return;
         }
         (int x, int y, int side) = AnalyzedSquare(_imageSize.Width, _imageSize.Height);
-        Overlay = new AiOverlayVisual(_overlayMode, finding.Label, cam.Width, cam.Height, CamMath.Normalize(cam.Values), x, y, side);
-        OverlayText = $"{finding.Label}: 모델이 본 곳(상대값). 병변 위치가 아닙니다.";
+        float[] evidence = CamMath.PositiveEvidence(cam.Values);
+        Overlay = new AiOverlayVisual(_overlayMode, finding.Label, cam.Width, cam.Height, evidence, x, y, side,
+            CamMath.Strength(finding.Score));
+        OverlayText = !evidence.Any(value => value > 0)
+            ? $"{finding.Label}: 이 소견 쪽으로 본 곳이 없어 그릴 것이 없습니다."
+            : finding.Score < CamMath.OperatingPoint
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"{finding.Label}: 점수({finding.Score:0.00})가 기준점보다 낮아 옅게 그립니다. 병변 위치가 아닙니다.")
+            : $"{finding.Label}: 모델이 이 소견 쪽으로 본 곳. 병변 위치가 아닙니다.";
     }
     /// <summary>가장 최근에 시작한 분석. 시험이 끝나기를 기다릴 때 쓴다.</summary>
     internal Task LastAnalysis { get; private set; } = Task.CompletedTask;
