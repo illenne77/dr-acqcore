@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    # 공개 저장소의 표준 호스트 러너(무료). Visual Studio 2026이 들어 있다.
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      DOTNET_NOLOGO: 'true'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      # vcpkg가 빌드한 OpenCV·GoogleTest 바이너리를 여기에 두고 캐시한다.
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\.vcpkg-cache
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: MSBuild 경로
+        uses: microsoft/setup-msbuild@v2
+
+      - name: vcpkg 바이너리 캐시 폴더
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force "$env:VCPKG_DEFAULT_BINARY_CACHE" | Out-Null
+
+      - name: vcpkg 바이너리 캐시
+        uses: actions/cache@v4
+        with:
+          path: .vcpkg-cache
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}
+          restore-keys: |
+            vcpkg-${{ runner.os }}-
+
+      - name: 도구 버전
+        shell: pwsh
+        run: |
+          msbuild -version
+          dotnet --list-sdks
+
+      - name: 빌드 (Release, x64)
+        shell: pwsh
+        run: msbuild AcqCore.slnx -restore -m -nologo -v:minimal -p:Configuration=Release -p:Platform=x64
+
+      - name: 엔진 시험 (GoogleTest)
+        shell: pwsh
+        run: .\artifacts\bin\AcqEngine.Tests\Release\AcqEngine.Tests.exe
+
+      - name: .NET 시험 (xUnit)
+        shell: pwsh
+        run: |
+          $failed = $false
+          Get-ChildItem tests -Filter *.csproj -Recurse | ForEach-Object {
+            dotnet test $_.FullName --no-build -c Release -p:Platform=x64 --logger "console;verbosity=normal"
+            if ($LASTEXITCODE -ne 0) { $failed = $true }
+          }
+          if ($failed) { exit 1 }
