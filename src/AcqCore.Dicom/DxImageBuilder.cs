@@ -73,7 +73,7 @@ public static class DxImageBuilder
         ds.Add(DicomTag.ContentTime, time);
         ds.Add(DicomTag.AcquisitionDate, date);
         ds.Add(DicomTag.AcquisitionTime, time);
-        ds.Add(DicomTag.PatientOrientation, PatientOrientation(info.ViewPosition));
+        ds.Add(DicomTag.PatientOrientation, PatientOrientationFor(info.ViewPosition, info.QuarterTurnsCw, info.FlipHorizontal));
         ds.Add(DicomTag.BurnedInAnnotation, "NO");
         ds.Add(DicomTag.LossyImageCompression, "00");
         ds.Add(DicomTag.PixelIntensityRelationship, "LIN");
@@ -182,6 +182,39 @@ public static class DxImageBuilder
         "PA" or "AP" => ["L", "F"],
         "LAT" or "LL" or "RL" => ["P", "F"],
         _ => ["L", "F"],
+    };
+
+    /// <summary>
+    /// 영상을 돌리거나 뒤집은 뒤의 Patient Orientation (0020,0020).
+    /// 첫 값은 행 방향(영상의 왼쪽 → 오른쪽), 둘째 값은 열 방향(위 → 아래)이 환자의 어느 쪽을 향하는지다.
+    /// 적용 순서는 화소와 같다: 먼저 좌우 뒤집기, 그다음 시계 방향 90도씩 quarterTurnsCw번.
+    /// </summary>
+    public static string[] PatientOrientationFor(string viewPosition, int quarterTurnsCw, bool flipHorizontal)
+    {
+        string[] start = PatientOrientation(viewPosition);
+        string row = start[0];
+        string column = start[1];
+        if (flipHorizontal)
+        {
+            row = Opposite(row);
+        }
+        for (int i = 0; i < ((quarterTurnsCw % 4) + 4) % 4; i++)
+        {
+            // 시계 방향 90도: 왼쪽 → 오른쪽은 돌리기 전의 아래 → 위, 위 → 아래는 돌리기 전의 왼쪽 → 오른쪽이다.
+            (row, column) = (Opposite(column), row);
+        }
+        return [row, column];
+    }
+
+    private static string Opposite(string direction) => direction switch
+    {
+        "L" => "R",
+        "R" => "L",
+        "A" => "P",
+        "P" => "A",
+        "H" => "F",
+        "F" => "H",
+        _ => direction,
     };
 }
 

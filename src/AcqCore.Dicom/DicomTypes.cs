@@ -34,6 +34,13 @@ public sealed record DxImageInfo
     public bool Inverted { get; init; }
     public string BodyPart { get; init; } = "CHEST";
     public string ViewPosition { get; init; } = "PA";
+    /// <summary>
+    /// 화소가 디텍터에서 온 방향에서 얼마나 돌아가 있는지: 먼저 좌우로 뒤집고(FlipHorizontal),
+    /// 그다음 시계 방향으로 90도씩 QuarterTurnsCw번. Pixels·Width·Height는 이미 돌린 뒤의 것이다.
+    /// Patient Orientation을 맞추는 데 쓴다.
+    /// </summary>
+    public int QuarterTurnsCw { get; init; }
+    public bool FlipHorizontal { get; init; }
     public double Kilovolts { get; init; }
     public double MilliampereSeconds { get; init; }
     /// <summary>디텍터 화소 간격(mm). 가상 디텍터의 값이다.</summary>
