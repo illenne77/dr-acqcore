@@ -1,0 +1,7 @@
+<Project>
+  <!-- WPF SDK는 암시적 using에서 System.IO를 뺀다. SDK props 뒤에 다시 넣어 모든 C# 프로젝트를 맞춘다. -->
+  <ItemGroup Condition="'$(MSBuildProjectExtension)' == '.csproj'">
+    <Using Remove="System.IO" />
+    <Using Include="System.IO" />
+  </ItemGroup>
+</Project>
