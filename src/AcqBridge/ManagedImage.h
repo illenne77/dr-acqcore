@@ -58,6 +58,21 @@ public:
     /// </summary>
     array<float>^ ToAiInput(int size, double low, double high, bool invert);
 
+    /// <summary>
+    /// 방향을 바꾼 새 영상을 만든다. 먼저 좌우로 뒤집고(flipHorizontal), 그다음 시계 방향으로 90도씩 quarterTurnsCw번(0..3) 돌린다.
+    /// 이 영상은 그대로 남는다. 돌려받은 영상은 부른 쪽이 Dispose한다.
+    /// </summary>
+    ManagedImage^ Reorient(int quarterTurnsCw, bool flipHorizontal);
+
+    /// <summary>화소를 복사한 새 영상을 만든다. 돌려받은 영상은 부른 쪽이 Dispose한다.</summary>
+    ManagedImage^ Clone();
+
+    /// <summary>
+    /// 좌우 표시 글자('L' 또는 'R')를 이 영상에 새긴다. 좌표는 화소 격자의 연속 좌표이고 글자 상자의 중심이다.
+    /// 글자는 value로, 테두리는 그 반대 값으로 그린다. 높이는 8화소 이상.
+    /// </summary>
+    void DrawMarker(System::Char letter, double centerX, double centerY, double height, System::UInt16 value);
+
     /// <summary>Dispose되지 않아 종료자가 네이티브 영상을 대신 해제한 횟수. 누수 감지에 쓴다.</summary>
     static property long long FinalizerReleaseCount { long long get(); }
 
@@ -79,6 +94,24 @@ private:
 
     acq::ImageBuffer* native_;
     static long long finalizerReleases_ = 0;
+};
+
+/// <summary>
+/// 좌우 표시 글자의 모양. 엔진이 영상에 새기는 것과 같은 꺾은선이라, 화면에서 같은 모양으로 그릴 수 있다.
+/// </summary>
+public ref class MarkerShape abstract sealed {
+public:
+    /// <summary>꺾은선의 꼭짓점(x0, y0, x1, y1, ...). 글자 상자 기준: 세로 0..1, 가로 0..Aspect.</summary>
+    static array<double>^ Outline(System::Char letter);
+
+    /// <summary>글자 상자의 가로(세로를 1로 볼 때).</summary>
+    static double Aspect(System::Char letter);
+
+    /// <summary>글자 획의 굵기(글자 높이에 대한 비율).</summary>
+    static property double StrokeRatio { double get(); }
+
+    /// <summary>테두리 굵기(글자 높이에 대한 비율).</summary>
+    static property double OutlineRatio { double get(); }
 };
 
 } // namespace AcqBridge

@@ -5,6 +5,8 @@
 #include "acq/ai_preprocess.h"
 #include "acq/display.h"
 #include "acq/image_buffer.h"
+#include "acq/marker.h"
+#include "acq/orientation.h"
 
 #include "Interop.h"
 
@@ -143,6 +145,86 @@ array<float>^ ManagedImage::ToAiInput(int size, double low, double high, bool in
     ACQ_BRIDGE_END
     GC::KeepAlive(this);
     return result;
+}
+
+ManagedImage^ ManagedImage::Reorient(int quarterTurnsCw, bool flipHorizontal) {
+    acq::ImageBuffer* image = Native();
+    if (quarterTurnsCw < 0 || quarterTurnsCw > 3) {
+        throw gcnew ArgumentOutOfRangeException("quarterTurnsCw");
+    }
+    acq::Orientation orientation;
+    orientation.quarterTurnsCw = quarterTurnsCw;
+    orientation.flipHorizontal = flipHorizontal;
+    acq::ImageBuffer* created = nullptr;
+    ACQ_BRIDGE_TRY
+    created = new acq::ImageBuffer(acq::reorient(*image, orientation));
+    ACQ_BRIDGE_END
+    GC::KeepAlive(this);
+    return gcnew ManagedImage(created);
+}
+
+ManagedImage^ ManagedImage::Clone() {
+    acq::ImageBuffer* image = Native();
+    acq::ImageBuffer* created = nullptr;
+    ACQ_BRIDGE_TRY
+    created = new acq::ImageBuffer(image->clone());
+    ACQ_BRIDGE_END
+    GC::KeepAlive(this);
+    return gcnew ManagedImage(created);
+}
+
+namespace {
+
+// 'L'과 'R'만 엔진으로 넘긴다. 그 밖의 글자는 엔진이 모르는 글자로 거절하게 0을 넘긴다.
+char narrowLetter(System::Char letter) {
+    return letter == L'L' ? 'L' : letter == L'R' ? 'R' : '\0';
+}
+
+} // namespace
+
+void ManagedImage::DrawMarker(System::Char letter, double centerX, double centerY, double height, System::UInt16 value) {
+    acq::ImageBuffer* image = Native();
+    acq::MarkerSpec spec;
+    spec.letter = narrowLetter(letter);
+    spec.centerX = centerX;
+    spec.centerY = centerY;
+    spec.height = height;
+    spec.value = value;
+    ACQ_BRIDGE_TRY
+    acq::drawMarker(*image, spec);
+    ACQ_BRIDGE_END
+    GC::KeepAlive(this);
+}
+
+array<double>^ MarkerShape::Outline(System::Char letter) {
+    const char narrow = narrowLetter(letter);
+    std::size_t count = 0;
+    ACQ_BRIDGE_TRY
+    count = acq::markerOutline(narrow, nullptr, 0);
+    ACQ_BRIDGE_END
+    array<double>^ result = gcnew array<double>(static_cast<int>(count) * 2);
+    pin_ptr<double> pinned = &result[0];
+    ACQ_BRIDGE_TRY
+    acq::markerOutline(narrow, pinned, count);
+    ACQ_BRIDGE_END
+    return result;
+}
+
+double MarkerShape::Aspect(System::Char letter) {
+    const char narrow = narrowLetter(letter);
+    double aspect = 0.0;
+    ACQ_BRIDGE_TRY
+    aspect = acq::markerAspect(narrow);
+    ACQ_BRIDGE_END
+    return aspect;
+}
+
+double MarkerShape::StrokeRatio::get() {
+    return acq::kMarkerStrokeRatio;
+}
+
+double MarkerShape::OutlineRatio::get() {
+    return acq::kMarkerOutlineRatio;
 }
 
 long long ManagedImage::FinalizerReleaseCount::get() {
