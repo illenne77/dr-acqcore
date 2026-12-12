@@ -1,0 +1,12 @@
+<Window x:Class="AcqCore.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:local="clr-namespace:AcqCore.App"
+        mc:Ignorable="d"
+        Title="AcqCore Studio (데모, 진단용 아님)" Height="720" Width="1200">
+    <Grid>
+        <TextBlock Text="AcqCore Studio · 포트폴리오·교육용 데모 · 진단용 아님" HorizontalAlignment="Center" VerticalAlignment="Center" />
+    </Grid>
+</Window>
