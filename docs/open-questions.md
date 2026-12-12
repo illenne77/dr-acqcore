@@ -7,4 +7,3 @@
 | AI 가중치 이용 조건과 쓸 모델 | M4 착수 전 | `decisions/ADR-0002-ai-model-weights.md` |
 | 실행 파일을 공개 릴리스에 올릴지 | M5 전 | 설계서 10장 "공개 범위" |
 | DirectML용 NuGet 패키지 구성 | M4 착수 때 | 설계서 7장 |
-| 보정 데이터가 없을 때 오류로 둘지 건너뛸지 | M2 착수 때 | `m1-report.md` |
