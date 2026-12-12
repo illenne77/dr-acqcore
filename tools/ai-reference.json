@@ -1,0 +1,68 @@
+{
+  "model": "TorchXRayVision DenseNet121 (densenet121-res224-nih)",
+  "weightsFile": "nih-densenet121-d121-tw-lr001-rot45-tr15-sc15-seed0-best.pt",
+  "weightsSha256": "31a5475c6b1383a7edbfcaf96af9ce302eb9969cfe28b6b8b5859afc6f274fdf",
+  "onnxFile": "chest-nih.onnx",
+  "input": {
+    "name": "image",
+    "shape": [
+      1,
+      1,
+      224,
+      224
+    ],
+    "range": [
+      -1024,
+      1024
+    ]
+  },
+  "labels": [
+    "Atelectasis",
+    "Consolidation",
+    "Infiltration",
+    "Pneumothorax",
+    "Edema",
+    "Emphysema",
+    "Fibrosis",
+    "Effusion",
+    "Pneumonia",
+    "Pleural_Thickening",
+    "Cardiomegaly",
+    "Nodule",
+    "Mass",
+    "Hernia",
+    "",
+    "",
+    "",
+    ""
+  ],
+  "referenceImage": {
+    "file": "testdata/downloaded/chest.dcm",
+    "sha256": "421e44fded1054b19be582688b7359a39b33d59fc6fbb630c9e9dd45e0ef1c7d",
+    "preprocess": "bone bright, value / max * 2 - 1 times 1024, centre crop, cv2 INTER_AREA to 224"
+  },
+  "pytorchScores": {
+    "Atelectasis": 0.503718,
+    "Consolidation": 0.517271,
+    "Infiltration": 0.565693,
+    "Pneumothorax": 0.534356,
+    "Edema": 0.540627,
+    "Emphysema": 0.500719,
+    "Fibrosis": 0.509052,
+    "Effusion": 0.502995,
+    "Pneumonia": 0.522391,
+    "Pleural_Thickening": 0.505016,
+    "Cardiomegaly": 0.410358,
+    "Nodule": 0.501611,
+    "Mass": 0.173682,
+    "Hernia": 0.501258
+  },
+  "onnxMaxAbsDiffAtExport": 2.384185791015625e-07,
+  "versions": {
+    "torch": "2.15.0+cpu",
+    "torchxrayvision": "1.5.7",
+    "onnx": "1.23.2",
+    "onnxruntime": "1.32.0",
+    "opencv": "5.1.0"
+  }
+}

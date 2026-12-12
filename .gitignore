@@ -494,3 +494,6 @@ models/*.pt
 
 # Orthanc 시험용 워크리스트 파일(시뮬레이터가 만든다)
 tools/orthanc/worklists/
+
+# Python 가상 환경 (tools/export-model.py용)
+.venv/
