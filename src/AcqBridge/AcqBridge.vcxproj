@@ -39,10 +39,19 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="BridgeException.h" />
+    <ClInclude Include="CalibrationStore.h" />
     <ClInclude Include="EngineInfo.h" />
+    <ClInclude Include="Interop.h" />
+    <ClInclude Include="ManagedImage.h" />
+    <ClInclude Include="ProcessingPipeline.h" />
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="CalibrationStore.cpp" />
     <ClCompile Include="EngineInfo.cpp" />
+    <ClCompile Include="Interop.cpp" />
+    <ClCompile Include="ManagedImage.cpp" />
+    <ClCompile Include="ProcessingPipeline.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\AcqEngine\AcqEngine.vcxproj">
