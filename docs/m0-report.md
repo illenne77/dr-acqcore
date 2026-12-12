@@ -1,7 +1,7 @@
 # M0 완료 보고: 뼈대와 CI
 
 - 날짜: 2026-12-12
-- 상태: Claude 몫 완료, 사람 몫 관문 2건 남음
+- 상태: Claude 몫 완료, CI 통과, 사람 몫 관문 1건 남음(AI 모델 결정)
 
 ## 완료 조건
 
@@ -12,7 +12,7 @@
 | .NET xUnit 시험 통과 | Claude | 통과 (6개 프로젝트, 7건) | `dotnet test --no-build` |
 | C# 시험이 C++/CLI 브리지(.NET 10)로 네이티브 엔진 값을 받는다 | Claude | 통과 | `AcqBridge.Tests`의 2건 |
 | AI 가중치 이용 조건을 조사해 ADR로 남긴다 | Claude | 조사함, 결론은 미정 | `decisions/ADR-0002` |
-| 첫 푸시 뒤 CI가 통과한다 | 사람 | **아직 안 함** | 커밋·푸시는 사용자 요청 때 |
+| 첫 푸시 뒤 CI가 통과한다 | 사람 | 통과 (두 번째 실행, 10분 41초) | GitHub Actions 실행 48922071613 |
 | AI 가중치 이용 조건 원문 확인과 모델 결정 | 사람 | **미정** | M4 착수 전까지 |
 
 ## 측정
@@ -22,6 +22,8 @@
 - 도구: Visual Studio Community 2026 18.13, MSVC 14.52, .NET SDK 11.0.101, .NET 런타임 10.0.16
 - vcpkg 첫 설치(OpenCV 4.14.0, GoogleTest 1.18.0, 디버그와 릴리스): 4.9분
 - 그 뒤 빌드는 vcpkg 바이너리 캐시를 써서 설치 단계를 건너뜁니다.
+- CI(`windows-2025`, 캐시 없는 첫 성공 실행 1회): 전체 10분 41초. 캐시가 있는 실행의 시간은 아직 재지 않았습니다.
+- 첫 CI 실행은 실패했습니다. 러너의 vcpkg 사본에 `vcpkg.json`의 기준 커밋이 없었고, 빌드 전에 `git fetch`를 하는 단계를 넣어 고쳤습니다.
 
 ## 설계서와 달라진 것
 
@@ -44,6 +46,5 @@
 
 ## 미확인
 
-- CI 러너(`windows-2025`)에서 이 워크플로가 통과하는지. 특히 러너의 vcpkg 위치(`VCPKG_INSTALLATION_ROOT`)와 Visual Studio 2026의 C++/CLI 구성 요소 유무.
-- `actions/checkout@v4` 등 액션의 최신 주 버전.
+- 액션의 최신 주 버전. 지금 쓰는 `actions/checkout@v4` 등은 Node.js 20 대상이라 경고가 나옵니다(동작은 함).
 - AI 가중치와 NIH 데이터셋의 이용 조건(`ADR-0002`).
