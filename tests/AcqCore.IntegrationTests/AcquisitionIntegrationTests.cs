@@ -1,6 +1,7 @@
 using AcqCore.App.Services;
 using AcqCore.App.Workflow;
 using AcqCore.Devices;
+using AcqCore.Dicom;
 using AcqCore.Devices.Transport;
 using AcqCore.Simulators.Virtual;
 
@@ -41,6 +42,20 @@ public sealed class AcquisitionIntegrationTests : IAsyncLifetime
     private DetectorClient _detector = null!;
     private GeneratorClient _generator = null!;
     private AcquisitionWorkflow _workflow = null!;
+    private LoopbackPacs _pacs = null!;
+    private DicomService _dicom = null!;
+    private string _outputDirectory = "";
+
+    private static readonly WorklistEntry PacsEntry = new()
+    {
+        AccessionNumber = "ACC-WL1",
+        PatientId = "ID-WL1",
+        PatientName = "TEST^WORKLIST",
+        PatientBirthDate = "19750505",
+        PatientSex = "F",
+        StudyInstanceUid = "1.2.826.0.1.3680043.8.498.77",
+        ProcedureDescription = "CHEST LAT",
+    };
 
     public Task InitializeAsync()
     {
@@ -51,7 +66,15 @@ public sealed class AcquisitionIntegrationTests : IAsyncLifetime
             () => new TcpTransport("127.0.0.1", _simulator.DetectorImagePort),
             _settings);
         _generator = new GeneratorClient(() => new TcpTransport("127.0.0.1", _simulator.GeneratorPort), _settings);
-        _workflow = new AcquisitionWorkflow(_detector, _generator, _processing, _log, _settings);
+        _outputDirectory = Path.Combine(Path.GetTempPath(), "acqcore-tests", Guid.NewGuid().ToString("N"));
+        _pacs = new LoopbackPacs(0, [PacsEntry]);
+        _dicom = new DicomService(new DicomSettings
+        {
+            Port = _pacs.Port,
+            CalledAeTitle = _pacs.AeTitle,
+            OutputDirectory = _outputDirectory,
+        });
+        _workflow = new AcquisitionWorkflow(_detector, _generator, _processing, _dicom, _log, _settings);
         return Task.CompletedTask;
     }
 
@@ -62,6 +85,11 @@ public sealed class AcquisitionIntegrationTests : IAsyncLifetime
         await _generator.DisposeAsync();
         _processing.Dispose();
         await _simulator.DisposeAsync();
+        _pacs.Dispose();
+        if (Directory.Exists(_outputDirectory))
+        {
+            Directory.Delete(_outputDirectory, true);
+        }
     }
 
     private async Task ToReadyAsync()
@@ -97,6 +125,7 @@ public sealed class AcquisitionIntegrationTests : IAsyncLifetime
         IProcessedImage image = _workflow.CurrentImage!;
         Assert.Equal(ImageSize, image.Width);
         Assert.Equal(ImageSize, image.Height);
+        // 플랫과 불량 화소 지도가 없으니 게인·불량 화소 단계는 켜져 있어도 건너뛴다.
         Assert.Equal(["offset", "denoise", "enhance"], image.StageTimes.Select(t => t.Name));
         Assert.Equal((110, 10), _simulator.Technique);
 
@@ -112,7 +141,7 @@ public sealed class AcquisitionIntegrationTests : IAsyncLifetime
         {
             pin.Free();
         }
-        // 게인 보정은 M2에서 꺼져 있어 가장자리가 어두워지지만, 공기와 척추의 대비는 남는다.
+        // 플랫이 없어 게인 보정을 건너뛰므로 가장자리가 어두워지지만, 공기와 척추의 대비는 남는다.
         int corner = pixels[0];
         int center = pixels[(ImageSize / 2) * ImageSize + ImageSize / 2];
         Assert.True(corner > center + 50, $"모서리(공기) {corner}, 가운데(척추) {center}");
@@ -204,5 +233,117 @@ public sealed class AcquisitionIntegrationTests : IAsyncLifetime
         await _workflow.ExposeAsync(110, 10);
         Assert.True(_workflow.State == WorkflowState.Review, Dump());
         Assert.NotNull(_workflow.CurrentImage);
+    }
+    // ---- M3: DICOM 저장·전송, 워크리스트, 보정 ----
+
+    [Fact]
+    public async Task Send_saves_a_DX_file_and_the_PACS_receives_it()
+    {
+        await ToReadyAsync();
+        await _workflow.ExposeAsync(110, 10);
+        Assert.True(_workflow.State == WorkflowState.Review, Dump());
+        WindowSetting window = _workflow.CurrentImage!.AutoWindow() with { Invert = true };
+
+        await _workflow.SendAsync(window);
+
+        Assert.True(_workflow.State == WorkflowState.Done, Dump());
+        string path = Assert.Single(Directory.GetFiles(_outputDirectory, "*.dcm"));
+        FellowOakDicom.DicomDataset received = Assert.Single(_pacs.Received);
+        Assert.Equal("ACC-INT", received.GetString(FellowOakDicom.DicomTag.AccessionNumber));
+        Assert.Equal("TEST^INTEGRATION", received.GetString(FellowOakDicom.DicomTag.PatientName));
+        Assert.Equal(ImageSize, received.GetSingleValue<ushort>(FellowOakDicom.DicomTag.Rows));
+        Assert.Equal(110.0, received.GetSingleValue<double>(FellowOakDicom.DicomTag.KVP));
+        Assert.Equal(-1, received.GetSingleValue<short>(FellowOakDicom.DicomTag.PixelIntensityRelationshipSign));
+        Assert.Equal("offset, denoise, enhance", received.GetString(FellowOakDicom.DicomTag.DerivationDescription));
+        Assert.Equal(0, _workflow.PendingSendCount);
+
+        // 반전해서 저장했으므로 공기(모서리)가 척추(가운데)보다 어둡다.
+        DicomPixelReader.Gray16Image saved = DicomPixelReader.ReadGray16(path);
+        Assert.True(saved.Pixels[0] < saved.Pixels[(ImageSize / 2) * ImageSize + ImageSize / 2]);
+
+        Assert.True(_workflow.NextStudy());
+        Assert.Equal(WorkflowState.Idle, _workflow.State);
+    }
+
+    [Fact]
+    public async Task Rejected_transfer_stays_queued_and_goes_out_on_retry()
+    {
+        _pacs.RejectStore = true;
+        await ToReadyAsync();
+        await _workflow.ExposeAsync(110, 10);
+
+        await _workflow.SendAsync(_workflow.CurrentImage!.AutoWindow());
+
+        Assert.True(_workflow.State == WorkflowState.Done, Dump()); // 전송 실패는 Fault가 아니다
+        Assert.Equal(1, _workflow.PendingSendCount);
+        Assert.Single(Directory.GetFiles(_outputDirectory, "*.dcm"));
+        Assert.Empty(_pacs.Received);
+
+        _pacs.RejectStore = false;
+        await _workflow.RetryPendingAsync();
+
+        Assert.Equal(0, _workflow.PendingSendCount);
+        Assert.Single(_pacs.Received);
+    }
+
+    [Fact]
+    public async Task Worklist_query_turns_server_entries_into_studies()
+    {
+        IReadOnlyList<StudyItem> studies = await _dicom.QueryWorklistAsync();
+
+        StudyItem study = Assert.Single(studies);
+        Assert.Equal(("ACC-WL1", "TEST^WORKLIST", "CHEST", "LAT"), (study.AccessionNumber, study.PatientName, study.BodyPart, study.ViewPosition));
+        Assert.Equal(PacsEntry.StudyInstanceUid, study.StudyInstanceUid);
+        Assert.Equal((120, 12.5), (study.Kilovolts, study.MilliampereSeconds));
+    }
+
+    [Fact]
+    public async Task Calibration_from_the_wizard_is_applied_to_the_next_exposure()
+    {
+        await _workflow.ConnectAsync();
+
+        // 마법사: 다크 → (피사체를 치우고) 플랫.
+        Assert.True(await _workflow.CalibrateDarkAsync(2), Dump());
+        _simulator.ObjectPresent = false;
+        Assert.True(await _workflow.CalibrateFlatAsync(2, 80, 10), Dump());
+        _simulator.ObjectPresent = true;
+        Assert.Equal(new CalibrationStatus(true, true, true), _workflow.Calibration);
+
+        // 찾은 불량 화소가 가상 디텍터에 심어 둔 것과 같다.
+        byte[] found = _workflow.DefectMap!.Value.Map;
+        byte[] planted = _simulator.Phantom.DefectMap;
+        Assert.Equal(planted.Select(b => b != 0), found.Select(b => b != 0));
+
+        // 화소 값을 견주기 쉽게 노이즈 저감과 대비 향상은 끈다.
+        await _workflow.SetOptionsAsync(new ProcessingOptions(Denoise: false, Enhance: false));
+        Assert.True(_workflow.SelectStudy(Study));
+        await _workflow.PrepareAsync();
+        await _workflow.ExposeAsync(110, 10);
+        Assert.True(_workflow.State == WorkflowState.Review, Dump());
+        IProcessedImage image = _workflow.CurrentImage!;
+        Assert.Equal(["offset", "gain", "defect"], image.StageTimes.Select(t => t.Name));
+        ushort[] corrected = image.CopyPixels();
+
+        // 게인: 감도가 다른 두 곳의 공기(왼쪽 위 모서리와 왼쪽 가장자리 가운데)가 같은 밝기가 된다.
+        int cornerIndex = 3 * ImageSize + 3;
+        int edgeIndex = (ImageSize / 2) * ImageSize + 3;
+        double ratio = corrected[cornerIndex] / (double)corrected[edgeIndex];
+        Assert.InRange(ratio, 0.97, 1.03);
+        // 보정 전에는 감도 차이만큼 달랐다.
+        Assert.True(_simulator.Phantom.Gain[cornerIndex] / _simulator.Phantom.Gain[edgeIndex] < 0.85);
+
+        // 불량 화소: 죽은 줄의 화소가 0이 아니라 윗줄과 비슷한 값으로 채워진다.
+        int dead = (ImageSize / 3) * ImageSize + ImageSize / 4 + 5;
+        Assert.Equal(1, planted[dead]);
+        Assert.InRange(corrected[dead], corrected[dead - ImageSize] * 0.5, corrected[dead - ImageSize] * 1.5);
+
+        // 보정 데이터는 파일로 저장했다가 다시 불러올 수 있다.
+        string path = Path.Combine(_outputDirectory, "calibration.bin");
+        Assert.True(_workflow.CancelStudy());
+        Assert.True(_workflow.SaveCalibration(path), Dump());
+        _workflow.ClearCalibration();
+        Assert.Equal(new CalibrationStatus(false, false, false), _workflow.Calibration);
+        Assert.True(_workflow.LoadCalibration(path), Dump());
+        Assert.Equal(new CalibrationStatus(true, true, true), _workflow.Calibration);
     }
 }
