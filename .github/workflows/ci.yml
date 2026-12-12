@@ -46,6 +46,11 @@ jobs:
           restore-keys: |
             vcpkg-${{ runner.os }}-
 
+      # 러너에 들어 있는 vcpkg 사본이 vcpkg.json의 builtin-baseline 커밋보다 오래됐을 수 있다.
+      - name: vcpkg 기준 커밋 받기
+        shell: pwsh
+        run: git -C "$env:VCPKG_INSTALLATION_ROOT" fetch --quiet origin
+
       - name: 도구 버전
         shell: pwsh
         run: |
