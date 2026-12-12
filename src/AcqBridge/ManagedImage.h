@@ -52,6 +52,12 @@ public:
     /// <summary>W/L을 적용한 8비트 영상을 새 관리 배열로 돌려준다(줄 간격은 Width).</summary>
     array<System::Byte>^ RenderToArray(WindowLevel windowLevel);
 
+    /// <summary>
+    /// AI 모델 입력을 만든다: 가운데 정사각형 → [low, high]를 [-1024, 1024]로 → size × size.
+    /// 결과는 새 관리 배열(size * size개, 행 순서)이다. 그 위에 바로 텐서를 만들 수 있다.
+    /// </summary>
+    array<float>^ ToAiInput(int size, double low, double high, bool invert);
+
     /// <summary>Dispose되지 않아 종료자가 네이티브 영상을 대신 해제한 횟수. 누수 감지에 쓴다.</summary>
     static property long long FinalizerReleaseCount { long long get(); }
 

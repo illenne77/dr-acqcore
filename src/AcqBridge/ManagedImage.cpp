@@ -2,6 +2,7 @@
 
 #include <cstring>
 
+#include "acq/ai_preprocess.h"
 #include "acq/display.h"
 #include "acq/image_buffer.h"
 
@@ -119,6 +120,26 @@ array<Byte>^ ManagedImage::RenderToArray(WindowLevel windowLevel) {
     pin_ptr<Byte> pinned = &result[0];
     ACQ_BRIDGE_TRY
     acq::renderToGray8(*image, ToNative(windowLevel), pinned, static_cast<std::size_t>(image->width()));
+    ACQ_BRIDGE_END
+    GC::KeepAlive(this);
+    return result;
+}
+
+array<float>^ ManagedImage::ToAiInput(int size, double low, double high, bool invert) {
+    acq::ImageBuffer* image = Native();
+    if (size < 1 || size > 4096) {
+        throw gcnew ArgumentOutOfRangeException("size");
+    }
+    array<float>^ result = gcnew array<float>(size * size);
+    // 관리 배열은 이 호출 동안만 고정한다. 엔진이 여기에 바로 쓴다(중간 복사 없음).
+    pin_ptr<float> pinned = &result[0];
+    acq::AiInputSpec spec;
+    spec.size = size;
+    spec.low = low;
+    spec.high = high;
+    spec.invert = invert;
+    ACQ_BRIDGE_TRY
+    acq::aiPreprocess(*image, spec, pinned, static_cast<std::size_t>(result->Length));
     ACQ_BRIDGE_END
     GC::KeepAlive(this);
     return result;
