@@ -39,6 +39,7 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="include\acq\ai_preprocess.h" />
     <ClInclude Include="include\acq\calibration.h" />
     <ClInclude Include="include\acq\display.h" />
     <ClInclude Include="include\acq\error.h" />
@@ -47,6 +48,7 @@
     <ClInclude Include="include\acq\version.h" />
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="src\ai_preprocess.cpp" />
     <ClCompile Include="src\calibration.cpp" />
     <ClCompile Include="src\display.cpp" />
     <ClCompile Include="src\image_buffer.cpp" />

@@ -36,6 +36,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="ai_preprocess_tests.cpp" />
     <ClCompile Include="calibration_tests.cpp" />
     <ClCompile Include="display_tests.cpp" />
     <ClCompile Include="image_buffer_tests.cpp" />
