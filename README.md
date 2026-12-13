@@ -19,6 +19,8 @@
 
 미작업: 실제 장비 드라이버, 인허가 대응, 판독 뷰어 기능, MPPS·Storage Commitment, 하나의 스터디에서 다중 촬영 기능.
 
+판독 뷰어 쪽(측정, 주석, CT/MR, MPR)은 별도 프로젝트 ViewCore에서 다룸. 소스는 비공개이고 쇼케이스만 공개: [dicom-viewcore-showcase](https://github.com/illenne77/dicom-viewcore-showcase)
+
 ## 현재 상황
 
 검토 도구와 AI 히트맵까지 구현됨.
